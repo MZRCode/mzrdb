@@ -98,6 +98,5 @@
     "yaml": {
       "optional": true
     }
-  },
-  "deprecated": false
+  }
 }
