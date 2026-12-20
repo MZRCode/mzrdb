@@ -1,0 +1,11 @@
+node_modules/
+mzrdb/
+tmp/
+.benchmarks*
+*.sqlite*
+*.ttl
+*.backup.json
+docs/.vitepress/dist/
+docs/.vitepress/cache/
+docs/node_modules/
+.DS_Store

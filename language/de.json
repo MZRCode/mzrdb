@@ -1,0 +1,14 @@
+{
+    "errors": {
+        "blankName": "[mzrdb] Bitte gib einen Schlüsselnamen an. Brauchst du Hilfe? Tritt unserem Discord-Server bei: https://discord.gg/ktVdQYrtXF",
+        "blankData": "[mzrdb] Bitte gib gültige Daten an. Brauchst du Hilfe? Tritt unserem Discord-Server bei: https://discord.gg/ktVdQYrtXF",
+        "blankNumber": "[mzrdb] Bitte gib eine gültige Zahl an. Brauchst du Hilfe? Tritt unserem Discord-Server bei: https://discord.gg/ktVdQYrtXF",
+        "oldVersion": "[mzrdb] Du verwendest anscheinend eine veraltete Version von mzrdb. Führe 'npm i mzrdb@latest' zum Aktualisieren aus. Discord: https://discord.gg/ktVdQYrtXF",
+        "blankType": "[mzrdb] Der Wert muss ein String sein. Brauchst du Hilfe? Tritt unserem Discord-Server bei: https://discord.gg/ktVdQYrtXF",
+        "nonEmptyString": "[mzrdb] Der Schlüssel muss ein nicht-leerer String sein. Brauchst du Hilfe? Tritt unserem Discord-Server bei: https://discord.gg/ktVdQYrtXF",
+        "queryMustObjects": "[mzrdb] Die Abfrage (Query) muss ein Objekt oder eine Funktion sein. Brauchst du Hilfe? Tritt unserem Discord-Server bei: https://discord.gg/ktVdQYrtXF",
+        "updateMustObjects": "[mzrdb] Das Update muss ein Objekt oder eine Funktion sein. Brauchst du Hilfe? Tritt unserem Discord-Server bei: https://discord.gg/ktVdQYrtXF",
+        "dataMustArray": "[mzrdb] Die gespeicherten Daten müssen ein Array sein. Brauchst du Hilfe? Tritt unserem Discord-Server bei: https://discord.gg/ktVdQYrtXF",
+        "noDocMatchedQuery": "[mzrdb] Kein Dokument entspricht der Abfrage. Brauchst du Hilfe? Tritt unserem Discord-Server bei: https://discord.gg/ktVdQYrtXF"
+    }
+}

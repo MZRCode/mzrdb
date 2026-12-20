@@ -1,0 +1,14 @@
+{
+    "errors": {
+        "blankName": "[mzrdb] Por favor indica el nombre de la clave. ¿Tienes problemas? Únete a nuestro servidor de Discord: https://discord.gg/ktVdQYrtXF",
+        "blankData": "[mzrdb] Por favor proporciona un valor de datos. ¿Tienes problemas? Únete a nuestro servidor de Discord: https://discord.gg/ktVdQYrtXF",
+        "blankNumber": "[mzrdb] Por favor proporciona un número válido. ¿Tienes problemas? Únete a nuestro servidor de Discord: https://discord.gg/ktVdQYrtXF",
+        "oldVersion": "[mzrdb] Parece que estás usando una versión desactualizada de mzrdb. Usa 'npm i mzrdb@latest' para actualizar. Discord: https://discord.gg/ktVdQYrtXF",
+        "blankType": "[mzrdb] El valor debe ser una cadena de texto (String). ¿Tienes problemas? Únete a nuestro servidor de Discord: https://discord.gg/ktVdQYrtXF",
+        "nonEmptyString": "[mzrdb] La clave debe ser una cadena de texto no vacía. ¿Tienes problemas? Únete a nuestro servidor de Discord: https://discord.gg/ktVdQYrtXF",
+        "queryMustObjects": "[mzrdb] La consulta (query) debe ser un objeto o función. ¿Tienes problemas? Únete a nuestro servidor de Discord: https://discord.gg/ktVdQYrtXF",
+        "updateMustObjects": "[mzrdb] La actualización debe ser un objeto o función. ¿Tienes problemas? Únete a nuestro servidor de Discord: https://discord.gg/ktVdQYrtXF",
+        "dataMustArray": "[mzrdb] Los datos almacenados deben ser un array. ¿Tienes problemas? Únete a nuestro servidor de Discord: https://discord.gg/ktVdQYrtXF",
+        "noDocMatchedQuery": "[mzrdb] Ningún documento coincidió con la consulta. ¿Tienes problemas? Únete a nuestro servidor de Discord: https://discord.gg/ktVdQYrtXF"
+    }
+}

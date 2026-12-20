@@ -1,512 +1,890 @@
-const langs = ['tr', 'en'];
+'use strict';
 
-module.exports = {
+const BaseAdapter = require('../adapters/BaseAdapter');
+const shared = require('../functions/shared');
+const { EventEmitter } = require('events');
+const path = require('path');
+const fs = require('fs');
+
+const SUPPORTED_LANGUAGES = ['en', 'tr', 'es', 'de', 'pt'];
+const BUILTIN_ADAPTERS = {
+  jsondb: () => require('../adapters/jsondb'),
+  'multifile-jsondb': () => require('../adapters/multifile-jsondb'),
+  bsondb: () => require('../adapters/bsondb'),
+  yamldb: () => require('../adapters/yamldb'),
+  sqlitedb: () => require('../adapters/sqlitedb'),
+  memorydb: () => require('../adapters/memorydb'),
+  mongodb: () => require('../adapters/mongodb/index'),
+};
+
+const customAdapters = new Map();
+let updateCheckDone = false;
+
+function formatLanguageMessages(rawMessages, showSupportLink) {
+  if (showSupportLink !== false) return rawMessages;
+
+  const cleaned = { errors: {} };
+
+  for (const [key, msg] of Object.entries((rawMessages && rawMessages.errors) || {})) {
+    cleaned.errors[key] = String(msg)
+      .replace(/\s*(Are you having errors\?|Sorun mu yaşıyorsun\?|¿Tienes problemas\?|Brauchst du Hilfe\?|Precisa de ajuda\?|Join my Discord server:).*$/i, '')
+      .replace(/\s*Discord.*https:\/\/discord\.gg\/\S+/i, '')
+      .trim();
+  }
+
+  return cleaned;
+}
+
+function formatByteSize(bytes) {
+  if (bytes < 1024) return `${bytes} Bytes`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(2)} Kb`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} Mb`;
+
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} Gb`;
+}
+
+class MzrDB extends EventEmitter {
+  /**
+   * Creates a new isolated MzrDB instance.
+   * @param {object} [options]
+   */
+  constructor(options = {}) {
+    super();
+
+    this.file = options.file || options.dbName || 'mzrdb';
+    this.folder = options.folder || options.dbFolder || 'mzrdb';
+    this.noBlankData = Boolean(options.noBlankData);
+    this.readable = Boolean(options.readable);
+    this.lang = options.language && SUPPORTED_LANGUAGES.includes(options.language.toLowerCase())
+      ? options.language.toLowerCase()
+      : 'en';
+
+    this.checkUpdates = options.checkUpdates === true;
+    this.showSupportLink = options.showSupportLink !== false;
+    this.seperator = options.separator || options.seperator || '.';
+    this.encryptionKey = options.encryptionKey || null;
+    this.autoFlush = options.autoFlush !== undefined ? Boolean(options.autoFlush) : true;
+    this.writeDelay = typeof options.writeDelay === 'number' ? options.writeDelay : 100;
+
+    this.mongo = false;
+    this.mongoOptions = options.mongoOptions || (options.url ? { url: options.url, schema: options.schema } : null);
+    this.adapterClass = null;
+    this.adapter = null;
+    this.adapterName = 'json';
+    this.options = {};
+    this._adapterDirty = true;
+
+    if (options.adapter) this.setAdapter(options.adapter, this.mongoOptions || undefined);
+  }
+
+  static registerAdapter(name, AdapterClass) {
+    if (typeof name !== 'string' || name.trim() === '') throw new TypeError('[mzrdb] Adapter name must be a non-empty string.');
+    if (typeof AdapterClass !== 'function') throw new TypeError('[mzrdb] Adapter must be a class or constructor function.');
+
+    customAdapters.set(name, AdapterClass);
+    return true;
+  }
+
+  static getRegisteredAdapters() {
+    return [...Object.keys(BUILTIN_ADAPTERS), ...customAdapters.keys()];
+  }
+
+  registerAdapter(name, AdapterClass) {
+    return MzrDB.registerAdapter(name, AdapterClass);
+  }
+
+  _disposeCurrentAdapter() {
+    if (!this.adapter) return;
+    if (typeof this.adapter.flush === 'function') {
+      try {
+        this.adapter.flush();
+      } catch { } // Ignore flush errors on disposal
+    };
+
+    if (typeof this.adapter.close === 'function') {
+      try {
+        this.adapter.close();
+      } catch { } // Ignore close errors on disposal
+    };
+  }
+
+  _runUpdateCheckOnce() {
+    if (!this.checkUpdates || updateCheckDone || typeof fetch !== 'function') return;
+
+    updateCheckDone = true;
+
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), 2500) : null;
+
+    if (timer && typeof timer.unref === 'function') timer.unref();
+
+    fetch('https://registry.npmjs.org/mzrdb/latest', controller ? { signal: controller.signal } : undefined)
+      .then((res) => (res && res.ok ? res.json() : null))
+      .then((data) => {
+        const currentVersion = require('../package.json').version;
+
+        if (data && data.version && data.version !== currentVersion) console.warn(this.message.errors.oldVersion);
+      })
+      .catch(() => { })
+      .finally(() => {
+        if (timer) clearTimeout(timer);
+      });
+  }
+
+  _loadMessages() {
+    const langCode = this.lang && SUPPORTED_LANGUAGES.includes(this.lang.toLowerCase())
+      ? this.lang.toLowerCase()
+      : 'en';
+
+    const rawMessage = require(`../language/${langCode}.json`);
+
+    this.message = formatLanguageMessages(rawMessage, this.showSupportLink);
+    return this.message;
+  }
+
   setOptions() {
-    var adapter = this.adapterClass || (typeof this.adapter === 'function' ? this.adapter : this.adapter?.constructor) || require('../adapters/jsondb');
-    var adapterName = this.adapterName || 'json';
+    this._disposeCurrentAdapter();
 
-    if (this.mongoOptions?.schema) this.isMongoSpecialSchema = true;
-    else this.isMongoSpecialSchema = false;
+    const AdapterCtor =
+      this.adapterClass ||
+      (typeof this.adapter === 'function' ? this.adapter : null) ||
+      BUILTIN_ADAPTERS.jsondb();
 
-    this.message = this.lang ? require(`../language/${this.lang.toLowerCase()}.json`) : require(`../language/en.json`);
+    const adapterName = this.adapterName || 'json';
+    this.isMongoSpecialSchema = Boolean(this.mongoOptions && this.mongoOptions.schema);
+
+    const langCode = this.lang && SUPPORTED_LANGUAGES.includes(this.lang.toLowerCase())
+      ? this.lang.toLowerCase()
+      : 'en';
+
+    this._loadMessages();
+
+    const separator = this.seperator || '.';
+    const mongoOpts = this.mongoOptions
+      ? { ...this.mongoOptions, seperator: separator, separator, message: this.message }
+      : { seperator: separator, separator, message: this.message };
 
     this.options = {
       dbName: this.file || 'mzrdb',
       dbFolder: this.folder || 'mzrdb',
-      noBlankData: this.noBlankData || false,
-      readable: this.readable || false,
-      language: this.lang ? this.lang : 'en',
-      checkUpdates: this.checkUpdates || true,
+      noBlankData: Boolean(this.noBlankData),
+      readable: Boolean(this.readable),
+      language: langCode,
+      checkUpdates: Boolean(this.checkUpdates),
+      showSupportLink: Boolean(this.showSupportLink),
       isMongo: this.mongo,
-      mongoOptions: this.mongoOptions || { seperator: this.seperator || '.' },
+      mongoOptions: mongoOpts,
       isMongoSpecialSchema: this.isMongoSpecialSchema,
-      seperator: this.seperator || '.',
-      message: this.message
+      seperator: separator,
+      separator,
+      encryptionKey: this.encryptionKey,
+      autoFlush: this.autoFlush,
+      writeDelay: this.writeDelay,
+      message: this.message,
     };
 
-    this.options.mongoOptions.seperator = this.options.seperator;
+    this.adapterClass = AdapterCtor;
+    this.adapter = this.mongo
+      ? new AdapterCtor(this.options.mongoOptions)
+      : new AdapterCtor(this.options);
 
-    this.adapterClass = adapter;
-    this.adapter = this.mongo ? new adapter(this.options.mongoOptions) : new adapter(this.options);
-    this.adapterName = adapterName ? adapterName : 'json';
+    this.adapterName = adapterName;
+    this._adapterDirty = false;
 
-    if (this.checkUpdates) {
-      try {
-        fetch('https://registry.npmjs.org/mzrdb/latest').then(async (res) => {
-          res.json().then((data) => {
-            if (require('../package.json').version !== data.version) console.warn(this.message['errors']['oldVersion'])
-          });
-        });
-      } catch (err) { }
+    this._runUpdateCheckOnce();
+    return this.adapter;
+  }
+
+  _ensureAdapter() {
+    if (this._adapterDirty || !this.adapter) this.setOptions();
+
+    return this.adapter;
+  }
+
+  _emitResult(result, eventName, payload) {
+    if (result && typeof result.then === 'function') {
+      return result.then((resolved) => {
+        this.emit(eventName, { ...payload, result: resolved });
+
+        return resolved;
+      });
     };
-  },
+
+    this.emit(eventName, { ...payload, result });
+    return result;
+  }
 
   setCheckUpdates(bool) {
-    if (bool === true) {
-      this.checkUpdates = true;
-      this.setOptions();
+    this.checkUpdates = bool === true;
+    this._adapterDirty = true;
 
-      return bool;
-    } else {
-      this.checkUpdates = false;
-      this.setOptions();
+    if (this.checkUpdates) this._ensureAdapter();
+    return this.checkUpdates;
+  }
 
-      return false;
-    };
-  },
+  setShowSupportLink(bool) {
+    this.showSupportLink = bool !== false;
+    this._adapterDirty = true;
+
+    return this.showSupportLink;
+  }
 
   setSeperator(key) {
-    this.seperator = key;
-    this.options.seperator = key;
-    this.options.mongoOptions.seperator = key;
-    this.setOptions();
+    if (typeof key !== 'string' || key.length === 0) throw new TypeError('[mzrdb] Separator must be a non-empty string.');
 
+    this.seperator = key;
+
+    if (this.options) this.options.seperator = key;
+    if (this.options && this.options.mongoOptions) this.options.mongoOptions.seperator = key;
+
+    this._adapterDirty = true;
     return true;
-  },
+  }
+
+  setSeparator(key) {
+    return this.setSeperator(key);
+  }
 
   setLanguage(lang) {
-    this.lang = lang ? (langs.includes(lang.toLowerCase()) ? lang.toLowerCase() : 'en') : 'en';
-    this.message = require(`../language/${this.lang.toLowerCase()}.json`);
-    this.setOptions();
+    this.lang = lang && SUPPORTED_LANGUAGES.includes(lang.toLowerCase())
+      ? lang.toLowerCase()
+      : 'en';
 
+    this._adapterDirty = true;
     return lang;
-  },
+  }
 
-  setAdapter(adapter, options = { seperator: this.options?.seperator ?? '.' }) {
-    if (adapter.length < 1) throw new TypeError(this.message['errors']['blankName']);
+  setEncryption(encryptionKey) {
+    this.encryptionKey = encryptionKey || null;
+    this._adapterDirty = true;
 
-    const adapters = ['mongodb', 'jsondb', 'bsondb', 'yamldb', 'multifile-jsondb'];
-    if (!adapters.includes(adapter)) throw new TypeError('Please write down one of the adapters we support. (jsondb / mongodb / bsondb / yamldb / multifile-jsondb)');
+    return Boolean(this.encryptionKey);
+  }
 
-    if (adapter !== 'mongodb') {
-      var adapterRequire = require('../adapters/' + adapter) || require('../adapters/jsondb');
+  setAutoFlush(bool) {
+    this.autoFlush = bool !== false;
+    this._adapterDirty = true;
 
-      this.adapterClass = adapterRequire;
-      this.adapter = adapterRequire;
-      this.mongo = false;
+    return this.autoFlush;
+  }
 
-      this.adapterName = adapter.slice(0, -2);
-      this.setOptions();
+  setAdapter(adapter, options) {
+    if (!this.message) this._loadMessages();
 
-      return true;
-    } else {
-      try {
-        require('mongoose');
-      } catch {
-        throw new Error("You must install 'mongoose' modules to use this adapter.");
-      }
-
-      this.adapterName = adapter.slice(0, -2);
-      var adapter = require('../adapters/mongodb/index');
-
+    if (typeof adapter === 'function') {
+      this._disposeCurrentAdapter();
       this.adapterClass = adapter;
-      this.adapter = adapter;
-      this.mongo = true;
-      this.mongoOptions = options;
-
-      this.setOptions();
+      this.adapter = null;
+      this.mongo = false;
+      this.adapterName = adapter.name ? adapter.name.toLowerCase() : 'custom';
+      this._adapterDirty = true;
 
       return true;
     };
-  },
+
+    if (typeof adapter !== 'string' || adapter.length < 1) throw new TypeError(this.message.errors.blankName);
+
+    if (customAdapters.has(adapter)) {
+      this._disposeCurrentAdapter();
+      this.adapterClass = customAdapters.get(adapter);
+      this.adapter = null;
+      this.mongo = false;
+      this.adapterName = adapter;
+      this._adapterDirty = true;
+
+      return true;
+    };
+
+    if (!Object.prototype.hasOwnProperty.call(BUILTIN_ADAPTERS, adapter)) throw new TypeError(`Please write down one of the adapters we support. (${MzrDB.getRegisteredAdapters().join(' / ')})`);
+
+    if (adapter !== 'mongodb') {
+      this._disposeCurrentAdapter();
+      const AdapterCtor = BUILTIN_ADAPTERS[adapter]();
+
+      this.adapterClass = AdapterCtor;
+      this.adapter = null;
+      this.mongo = false;
+      this.adapterName = adapter.endsWith('db') ? adapter.slice(0, -2) : adapter;
+
+      if (options && typeof options === 'object') {
+        if (options.autoFlush !== undefined) this.autoFlush = Boolean(options.autoFlush);
+        if (options.writeDelay !== undefined) this.writeDelay = options.writeDelay;
+        if (options.encryptionKey !== undefined) this.encryptionKey = options.encryptionKey;
+      };
+
+      this._adapterDirty = true;
+      return true;
+    };
+
+    try {
+      require('mongoose');
+    } catch {
+      throw new Error("You must install 'mongoose' module to use this adapter. (npm i mongoose)");
+    }
+
+    this._disposeCurrentAdapter();
+    const MongoCtor = BUILTIN_ADAPTERS.mongodb();
+
+    this.adapterClass = MongoCtor;
+    this.adapter = null;
+    this.mongo = true;
+    this.mongoOptions = options || { seperator: this.seperator };
+    this.adapterName = 'mongo';
+    this._adapterDirty = true;
+    this._ensureAdapter();
+
+    return true;
+  }
 
   setFolder(folder) {
     this.folder = folder;
-    this.setOptions();
+    this._adapterDirty = true;
 
     return true;
-  },
+  }
 
   setFile(file) {
     this.file = file;
-    this.setOptions();
+    this._adapterDirty = true;
 
     return true;
-  },
+  }
 
   setReadable(boolean) {
-    this.readable = boolean ? (typeof boolean === 'boolean' ? true : false) : false;
-    this.setOptions();
+    this.readable = boolean === true;
+    this._adapterDirty = true;
 
     return this.readable;
-  },
+  }
 
   setNoBlankData(boolean) {
-    this.noBlankData = boolean ? (typeof boolean === 'boolean' ? boolean : false) : false;
-    this.setOptions();
+    this.noBlankData = boolean === true;
+    this._adapterDirty = true;
 
     return this.noBlankData;
-  },
+  }
 
-  set(key, data) {
-    this.setOptions();
-    if (!key) throw new TypeError(this.message['errors']['blankName']);
-    if (!data) throw new TypeError(this.message['errors']['blankData']);
+  set(key, data, options) {
+    const adapter = this._ensureAdapter();
 
-    return this.adapter.set(key, data);
-  },
+    if (!key) throw new TypeError(this.message.errors.blankName);
+    if (data === undefined) throw new TypeError(this.message.errors.blankData);
+
+    const res = adapter.set(key, data, options);
+    return this._emitResult(res, 'set', { key, value: data, options });
+  }
 
   get(key) {
-    this.setOptions();
-    if (!key) throw new TypeError(this.message['errors']['blankName']);
+    const adapter = this._ensureAdapter();
 
-    try {
-      return this.adapter.get(key);
-    } catch (err) {
-      return undefined;
-    }
-  },
+    if (!key) throw new TypeError(this.message.errors.blankName);
+
+    return adapter.get(key);
+  }
 
   fetch(key) {
-    this.setOptions();
-    if (!key) throw new TypeError(this.message['errors']['blankName']);
-
-    try {
-      return this.adapter.fetch(key);
-    } catch (err) {
-      return undefined;
-    }
-  },
+    return this.get(key);
+  }
 
   has(key) {
-    this.setOptions();
-    if (!key) throw new TypeError(this.message['errors']['blankName']);
+    const adapter = this._ensureAdapter();
+
+    if (!key) throw new TypeError(this.message.errors.blankName);
 
     try {
-      return this.adapter.has(key);
+      return adapter.has(key);
     } catch (err) {
+      if (err instanceof TypeError) throw err;
+
       return false;
     }
-  },
+  }
 
   check(key) {
-    this.has(key);
-  },
+    return this.has(key);
+  }
 
   type(key) {
-    this.setOptions();
-    if (!key) throw new TypeError(this.message['errors']['blankName']);
+    const adapter = this._ensureAdapter();
+
+    if (!key) throw new TypeError(this.message.errors.blankName);
 
     try {
-      return this.adapter.type(key);
-    } catch (err) {
+      return adapter.type(key);
+    } catch {
       return null;
     }
-  },
+  }
 
   delete(key) {
-    this.setOptions();
-    if (!key) throw new TypeError(this.message['errors']['blankName']);
+    const adapter = this._ensureAdapter();
 
-    try {
-      return this.adapter.delete(key);
-    } catch (err) {
-      return false;
-    }
-  },
+    if (!key) throw new TypeError(this.message.errors.blankName);
+
+    const res = adapter.delete(key);
+    return this._emitResult(res, 'delete', { key });
+  }
 
   del(key) {
-    this.delete(key);
-  },
+    return this.delete(key);
+  }
+
+  ensure(key, defaultValue) {
+    const adapter = this._ensureAdapter();
+
+    if (!key) throw new TypeError(this.message.errors.blankName);
+    if (defaultValue === undefined) throw new TypeError(this.message.errors.blankData);
+
+    const existing = adapter.get(key);
+    if (existing && typeof existing.then === 'function') {
+      return existing.then((val) => {
+        if (val !== undefined) return val;
+
+        return this.set(key, defaultValue);
+      });
+    };
+
+    if (existing !== undefined) return existing;
+    return this.set(key, defaultValue);
+  }
+
+  update(key, updater, options) {
+    const adapter = this._ensureAdapter();
+
+    if (!key) throw new TypeError(this.message.errors.blankName);
+    if (typeof updater !== 'function') throw new TypeError('Updater must be a function.');
+
+    const current = adapter.get(key);
+    if (current && typeof current.then === 'function') {
+      return current.then((val) => {
+        const nextValue = updater(val);
+        if (nextValue === undefined) return this.delete(key).then(() => undefined);
+
+        return this.set(key, nextValue, options);
+      });
+    };
+
+    const nextValue = updater(current);
+    if (nextValue === undefined) {
+      this.delete(key);
+
+      return undefined;
+    };
+
+    return this.set(key, nextValue, options);
+  }
+
+  setMany(entries, options) {
+    const adapter = this._ensureAdapter();
+    const res = adapter.setMany(entries, options);
+    const normalized = Array.isArray(entries) ? entries : Object.entries(entries || {});
+
+    if (res && typeof res.then === 'function') {
+      return res.then((resolved) => {
+        for (const [k, v] of normalized) this.emit('set', { key: k, value: v, options, result: v });
+
+        return resolved;
+      });
+    };
+
+    for (const [k, v] of normalized) this.emit('set', { key: k, value: v, options, result: v });
+    return res;
+  }
+
+  getMany(keys) {
+    const adapter = this._ensureAdapter();
+
+    return adapter.getMany(keys);
+  }
+
+  deleteMany(keys) {
+    const adapter = this._ensureAdapter();
+    const res = adapter.deleteMany(keys);
+
+    if (res && typeof res.then === 'function') {
+      return res.then((resolved) => {
+        for (const k of keys) this.emit('delete', { key: k, result: resolved });
+
+        return resolved;
+      });
+    };
+
+    for (const k of keys) this.emit('delete', { key: k, result: res });
+    return res;
+  }
+
+  ttl(key) {
+    const adapter = this._ensureAdapter();
+    if (typeof adapter.ttl === 'function') return adapter.ttl(key);
+
+    return null;
+  }
+
+  persist(key) {
+    const adapter = this._ensureAdapter();
+    if (typeof adapter.persist === 'function') return adapter.persist(key);
+
+    return false;
+  }
+
+  pruneExpired() {
+    const adapter = this._ensureAdapter();
+    if (typeof adapter.pruneExpired === 'function') return adapter.pruneExpired();
+
+    return 0;
+  }
 
   add(key, value) {
-    this.setOptions();
+    const adapter = this._ensureAdapter();
 
-    if (!key) throw new TypeError(this.message['errors']['blankName']);
-    if (!value) throw new TypeError(this.message['errors']['blankData']);
-    if (!value) throw new TypeError(this.message['errors']['blankNumber']);
+    if (!key) throw new TypeError(this.message.errors.blankName);
+    if (value === undefined || value === null) throw new TypeError(this.message.errors.blankData);
+    if (typeof value === 'boolean' || Number.isNaN(Number(value))) throw new TypeError(this.message.errors.blankNumber);
 
-    return this.adapter.add(key, value);
-  },
+    return adapter.add(key, value);
+  }
 
   subtract(key, value) {
-    this.setOptions();
+    const adapter = this._ensureAdapter();
 
-    if (!key) throw new TypeError(this.message['errors']['blankName']);
-    if (!value) throw new TypeError(this.message['errors']['blankData']);
-    if (!value) throw new TypeError(this.message['errors']['blankNumber']);
+    if (!key) throw new TypeError(this.message.errors.blankName);
+    if (value === undefined || value === null) throw new TypeError(this.message.errors.blankData);
+    if (typeof value === 'boolean' || Number.isNaN(Number(value))) throw new TypeError(this.message.errors.blankNumber);
 
-    return this.adapter.subtract(key, value);
-  },
+    return adapter.subtract(key, value);
+  }
 
   sub(key, value) {
-    this.subtract(key, value);
-  },
+    return this.subtract(key, value);
+  }
 
   push(key, data) {
-    this.setOptions();
+    const adapter = this._ensureAdapter();
 
-    if (!key) throw new TypeError(this.message['errors']['blankName']);
-    if (!data) throw new TypeError(this.message['errors']['blankData']);
+    if (!key) throw new TypeError(this.message.errors.blankName);
+    if (data === undefined) throw new TypeError(this.message.errors.blankData);
 
-    return this.adapter.push(key, data);
-  },
+    return adapter.push(key, data);
+  }
 
   unpush(key, data) {
-    this.setOptions();
+    const adapter = this._ensureAdapter();
 
-    if (!key) throw new TypeError(this.message['errors']['blankName']);
-    if (!data) throw new TypeError(this.message['errors']['blankData']);
+    if (!key) throw new TypeError(this.message.errors.blankName);
+    if (data === undefined) throw new TypeError(this.message.errors.blankData);
 
-    return this.adapter.unpush(key, data);
-  },
+    return adapter.unpush(key, data);
+  }
 
   delByPriority(key, value) {
-    this.setOptions();
+    const adapter = this._ensureAdapter();
 
-    if (!key) throw new TypeError(this.message['errors']['blankName']);
-    if (!value) throw new TypeError(this.message['errors']['blankData']);
-    if (!value) throw new TypeError(this.message['errors']['blankNumber']);
+    if (!key) throw new TypeError(this.message.errors.blankName);
+    if (value === undefined || value === null) throw new TypeError(this.message.errors.blankNumber);
+    if (Number.isNaN(Number(value))) throw new TypeError(this.message.errors.blankNumber);
 
-    return this.adapter.delByPriority(key, value);
-  },
+    return adapter.delByPriority(key, value);
+  }
 
   setByPriority(key, data, value) {
-    this.setOptions();
+    const adapter = this._ensureAdapter();
 
-    if (!key) throw new TypeError(this.message['errors']['blankName']);
-    if (!data) throw new TypeError(this.message['errors']['blankData']);
-    if (!value) throw new TypeError(this.message['errors']['blankData']);
-    if (!value) throw new TypeError(this.message['errors']['blankNumber']);
+    if (!key) throw new TypeError(this.message.errors.blankName);
+    if (data === undefined) throw new TypeError(this.message.errors.blankData);
+    if (value === undefined || value === null) throw new TypeError(this.message.errors.blankNumber);
+    if (Number.isNaN(Number(value))) throw new TypeError(this.message.errors.blankNumber);
 
-    return this.adapter.delByPriority(key, value);
-  },
+    return adapter.setByPriority(key, data, value);
+  }
 
   all(key = 'all') {
-    this.setOptions();
-    key = key.toLowerCase();
+    const adapter = this._ensureAdapter();
 
-    return this.adapter.all(key);
-  },
+    return adapter.all(typeof key === 'string' ? key.toLowerCase() : 'all');
+  }
 
   getAll() {
-    this.setOptions();
+    const adapter = this._ensureAdapter();
 
-    return this.adapter.getAll();
-  },
+    return adapter.getAll();
+  }
 
   fetchAll() {
-    this.setOptions();
+    const adapter = this._ensureAdapter();
 
-    return this.adapter.fetchAll();
-  },
+    return adapter.fetchAll();
+  }
 
   deleteAll() {
-    this.setOptions();
+    const adapter = this._ensureAdapter();
+    const res = adapter.deleteAll();
 
-    return this.adapter.deleteAll();
-  },
+    return this._emitResult(res, 'clear', {});
+  }
 
   clear() {
-    this.setOptions();
+    const adapter = this._ensureAdapter();
+    const res = adapter.clear();
 
-    return this.adapter.clear();
-  },
+    return this._emitResult(res, 'clear', {});
+  }
 
   backup(file) {
-    this.setOptions();
+    const adapter = this._ensureAdapter();
 
-    return this.adapter.backup(file);
-  },
+    return adapter.backup(file);
+  }
 
-  move(quickDB) {
-    console.log('QuickDB to mzrdb json: Started copying database.');
+  loadBackup(filePath) {
+    const adapter = this._ensureAdapter();
 
-    quickDB.fetchAll().map((data) => {
-      this.adapter.set(data.ID, data.data)
-      console.log(`QuickDB to mzrdb json: Copied ${data.ID}`)
-    });
+    if (!filePath) throw new TypeError(this.message.errors.blankData);
+    if (typeof filePath !== 'string') throw new TypeError(this.message.errors.blankType);
+
+    return adapter.loadBackup(filePath);
+  }
+
+  async move(quickDB) {
+    const adapter = this._ensureAdapter();
+
+    console.log('QuickDB to mzrdb: Started copying database.');
+
+    const rawEntries = typeof quickDB.fetchAll === 'function'
+      ? await quickDB.fetchAll()
+      : await quickDB.all();
+
+    const list = Array.isArray(rawEntries) ? rawEntries : Object.entries(rawEntries || {}).map(([k, v]) => ({ ID: k, data: v }));
+
+    for (const item of list) {
+      const k = item.ID ?? item.id ?? item.key;
+      const v = item.data !== undefined ? item.data : item.value;
+
+      if (k !== undefined && v !== undefined) {
+        await adapter.set(k, v);
+
+        console.log(`QuickDB to mzrdb: Copied ${k}`);
+      };
+    }
 
     return true;
-  },
-
+  }
 
   get version() {
     return require('../package.json').version;
-  },
+  }
 
   get size() {
-    this.setOptions();
+    const adapter = this._ensureAdapter();
 
-    let dbName = null;
-    let dbFolder = null;
-    try {
-      dbName = this.options ? this.options['dbName'] : 'mzrdb';
-      dbFolder = this.options ? this.options['dbFolder'] : 'mzrdb';
-    } catch (error) {
-      throw new TypeError(this.message['errors']['blankName']);
-    }
+    if (this.mongo) return 'Remote (MongoDB)';
+    if (typeof adapter.getByteSize === 'function') return formatByteSize(adapter.getByteSize());
 
-    if (dbName && dbFolder) {
-      try {
-        const fs = require('fs');
+    const dbName = this.options.dbName || 'mzrdb';
+    const dbFolder = this.options.dbFolder || 'mzrdb';
+    const ext = this.adapterName || 'json';
+    const filePath = shared.resolveSafeFilePath(dbFolder, dbName, `.${ext}`);
 
-        const filePath = fs.realpathSync(`./${dbFolder}/${dbName}.${this.adapterName ?? 'json'}`);
-
-        const stats = fs.statSync(filePath);
-        const dosyaBveriutu = stats.size;
-
-        if (dosyaBveriutu < 1024) return `${dosyaBveriutu} Bytes`;
-        else if (dosyaBveriutu < 1024 * 1024) return `${(dosyaBveriutu / 1024).toFixed(2)} Kb`;
-        else if (dosyaBveriutu < 1024 * 1024 * 1024) return `${(dosyaBveriutu / (1024 * 1024)).toFixed(2)} Mb`;
-        else return `${(dosyaBveriutu / (1024 * 1024 * 1024)).toFixed(2)} Gb`;
-      } catch (error) {
-        if (error.errno == -4058) throw new Error("mzrdb module is not installed! You can type 'npm i mzrdb@latest' to install it.")
-        else throw new Error('An error occurred! Here is the error that occurred: ' + error.message);
-      }
-    };
-  },
+    return formatByteSize(fs.statSync(filePath).size);
+  }
 
   length(key = 'all') {
-    this.setOptions();
+    const adapter = this._ensureAdapter();
 
-    return this.adapter.length(key);
-  },
+    return adapter.length(key);
+  }
 
   startsWith(key) {
-    this.setOptions();
+    const adapter = this._ensureAdapter();
 
-    return this.adapter.startsWith(key);
-  },
+    return adapter.startsWith(key);
+  }
 
   endsWith(key) {
-    this.setOptions();
+    const adapter = this._ensureAdapter();
 
-    return this.adapter.endsWith(key);
-  },
+    return adapter.endsWith(key);
+  }
 
   includes(key) {
-    this.setOptions();
+    const adapter = this._ensureAdapter();
 
-    return this.adapter.includes(key);
-  },
+    return adapter.includes(key);
+  }
 
   destroy() {
-    this.setOptions();
+    const adapter = this._ensureAdapter();
 
-    return this.adapter.destroy();
-  },
+    return adapter.destroy();
+  }
+
+  flush() {
+    const adapter = this._ensureAdapter();
+    if (typeof adapter.flush === 'function') return adapter.flush();
+
+    return true;
+  }
+
+  close() {
+    this.flush();
+    this._disposeCurrentAdapter();
+
+    return true;
+  }
 
   get ping() {
-    this.setOptions();
+    const adapter = this._ensureAdapter();
 
-    return this.adapter.ping();
-  },
-
-  loadBackup(filePath) {
-    this.setOptions();
-
-    if (!filePath) throw new TypeError(this.message['errors']['blankData']);
-    if (typeof filePath !== 'string') throw new TypeError(this.message['errors']['blankType']);
-
-    return this.adapter.loadBackup(filePath);
-  },
+    return adapter.ping();
+  }
 
   deleteMongo() {
-    var adapter = require('../adapters/jsondb');
-
-    this.adapterClass = adapter;
-    this.adapter = adapter;
+    this._disposeCurrentAdapter();
+    this.adapterClass = BUILTIN_ADAPTERS.jsondb();
+    this.adapter = null;
     this.mongo = false;
-    this.setOptions();
+    this.adapterName = 'json';
+    this._adapterDirty = true;
+    this._ensureAdapter();
 
     return true;
-  },
+  }
 
-  moveToMongo(jsondb) {
+  async moveToMongo(source) {
+    const adapter = this._ensureAdapter();
+
     console.log('[MZRDB - JSON TO MONGO] Started copying database.');
 
-    Object.keys(jsondb).map(async (data) => {
-      await this.adapter.set(data, jsondb[data]);
+    let dataObj = source;
 
-      console.log(`[MZRDB - JSON TO MONGO] Copied ${data}`);
-    });
+    if (typeof source === 'string') {
+      const resolved = path.resolve(source);
+
+      dataObj = JSON.parse(fs.readFileSync(resolved, 'utf8'));
+    };
+
+    for (const key of Object.keys(dataObj || {})) {
+      await adapter.set(key, dataObj[key]);
+
+      console.log(`[MZRDB - JSON TO MONGO] Copied ${key}`);
+    }
 
     return true;
-  },
+  }
 
   uptime() {
-    this.setOptions();
+    const adapter = this._ensureAdapter();
 
-    return this.adapter.uptime();
-  },
+    return adapter.uptime();
+  }
 
   connection() {
-    this.setOptions();
+    const adapter = this._ensureAdapter();
+    if (typeof adapter.connection === 'function') return adapter.connection();
 
-    return this.adapter.connection();
-  },
+    return adapter.connecetion();
+  }
+
+  connecetion() {
+    return this.connection();
+  }
 
   disconnect() {
-    this.setOptions();
+    const adapter = this._ensureAdapter();
 
-    return this.adapter.disconnect();
-  },
+    return adapter.disconnect();
+  }
+
+  export(fileName) {
+    const adapter = this._ensureAdapter();
+    if (typeof adapter.export === 'function') return adapter.export(fileName);
+
+    return adapter.exports(fileName);
+  }
 
   exports(fileName) {
-    this.setOptions();
+    return this.export(fileName);
+  }
 
-    return this.adapter.export(fileName);
-  },
+  find(key, query, options) {
+    const adapter = this._ensureAdapter();
 
-  find(key, query) {
-    this.setOptions();
-
-    return this.adapter.find(key, query);
-  },
+    return adapter.find(key, query, options);
+  }
 
   findAndUpdate(key, query, update) {
-    this.setOptions();
+    const adapter = this._ensureAdapter();
 
-    return this.adapter.findAndUpdate(key, query, update);
-  },
+    return adapter.findAndUpdate(key, query, update);
+  }
 
   findAndDelete(key, query) {
-    this.setOptions();
+    const adapter = this._ensureAdapter();
 
-    return this.adapter.findAndDelete(key, query);
-  },
+    return adapter.findAndDelete(key, query);
+  }
 
   findOneAndUpdate(key, query, update) {
-    this.setOptions();
+    const adapter = this._ensureAdapter();
 
-    return this.adapter.findOneAndUpdate(key, query, update);
-  },
+    return adapter.findOneAndUpdate(key, query, update);
+  }
 
   findOneAndDelete(key, query) {
-    this.setOptions();
+    const adapter = this._ensureAdapter();
 
-    return this.adapter.findOneAndDelete(key, query);
-  },
+    return adapter.findOneAndDelete(key, query);
+  }
 
   findOne(key, query) {
-    this.setOptions();
+    const adapter = this._ensureAdapter();
 
-    return this.adapter.findOne(key, query);
-  },
+    return adapter.findOne(key, query);
+  }
 
-  /**
-   * Get a list of all tables in the database.
-   * Only available with the multifile-jsondb adapter.
-   * @returns {string[]} Array of table names
-   */
   tables() {
-    this.setOptions();
+    const adapter = this._ensureAdapter();
+    if (typeof adapter.tables === 'function') return adapter.tables();
 
-    if (this.adapter.tables) return this.adapter.tables();
     throw new Error('tables() is only available with multifile-jsondb adapter');
-  },
+  }
 
-  /**
-   * Migrate from single-file mzrdb.json to multi-file format.
-   * Only available with the multifile-jsondb adapter.
-   * @param {string} sourcePath - Optional path to source JSON file
-   * @returns {true} Always returns true on success
-   */
   migrate(sourcePath) {
-    this.setOptions();
+    const adapter = this._ensureAdapter();
+    if (typeof adapter.migrate === 'function') return adapter.migrate(sourcePath);
 
-    if (this.adapter.migrate) return this.adapter.migrate(sourcePath);
     throw new Error('migrate() is only available with multifile-jsondb adapter');
-  },
+  }
 }
+
+function createDatabase(options = {}) {
+  return new MzrDB(options);
+}
+
+const defaultInstance = new MzrDB();
+
+const protoKeys = [
+  ...Object.getOwnPropertyNames(MzrDB.prototype),
+  ...Object.getOwnPropertyNames(EventEmitter.prototype),
+];
+
+for (const prop of protoKeys) {
+  if (prop === 'constructor') continue;
+
+  const descriptor =
+    Object.getOwnPropertyDescriptor(MzrDB.prototype, prop) ||
+    Object.getOwnPropertyDescriptor(EventEmitter.prototype, prop);
+
+  if (descriptor && typeof descriptor.value === 'function') defaultInstance[prop] = descriptor.value.bind(defaultInstance);
+}
+
+defaultInstance.MzrDB = MzrDB;
+defaultInstance.createDatabase = createDatabase;
+defaultInstance.registerAdapter = MzrDB.registerAdapter;
+defaultInstance.BaseAdapter = BaseAdapter;
+defaultInstance.default = defaultInstance;
+
+process.once('beforeExit', () => {
+  if (defaultInstance.adapter && typeof defaultInstance.adapter.flush === 'function') defaultInstance.adapter.flush();
+});
+
+module.exports = defaultInstance;

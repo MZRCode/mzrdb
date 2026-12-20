@@ -1,477 +1,320 @@
-export const version: string;
-export const size: string;
-export const ping: { read: string, write: string, average: string };
+export type SupportedLanguage = 'en' | 'tr' | 'es' | 'de' | 'pt';
+export type BuiltinAdapterName =
+  | 'jsondb'
+  | 'multifile-jsondb'
+  | 'sqlitedb'
+  | 'bsondb'
+  | 'yamldb'
+  | 'memorydb'
+  | 'mongodb';
 
-interface QuickDB {
-    target?: string | null;
-    table?: string;
+export type AdapterName = BuiltinAdapterName | (string & {});
+export type DataValue = boolean | string | number | Record<string, any> | any[] | null;
+
+export interface QuickDB {
+  target?: string | null;
+  table?: string;
+  fetchAll?: () => Array<{ ID: string; data: any }> | Promise<Array<{ ID: string; data: any }>>;
+  all?: () => Promise<Array<{ id?: string; ID?: string; key?: string; value?: any; data?: any }>>;
 }
 
-interface MongoOptions {
-    url: string;
-    seperator?: string
-    schema?: string | null;
+export interface MongoOptions {
+  url: string;
+  seperator?: string;
+  separator?: string;
+  schema?: string | null;
+  connectionOptions?: Record<string, any>;
 }
 
-type data = boolean | string | number | object | any[];
+export interface MzrDBOptions {
+  adapter?: AdapterName | (new (options?: any) => any);
+  folder?: string;
+  dbFolder?: string;
+  file?: string;
+  dbName?: string;
+  separator?: string;
+  seperator?: string;
+  readable?: boolean;
+  noBlankData?: boolean;
+  language?: SupportedLanguage;
+  checkUpdates?: boolean;
+  showSupportLink?: boolean;
+  encryptionKey?: string | null;
+  autoFlush?: boolean;
+  writeDelay?: number;
+  url?: string;
+  schema?: string | null;
+  mongoOptions?: MongoOptions;
+}
 
-/**
- * Sets the language for the database.
- * @param {('tr' | 'en')} language - The language code.
- * @returns {string} The set language code.
- * @example db.setLanguage('en');
- * @supportedAdapters **jsondb**, **bsondb**, **yamldb**, **mongodb**
-*/
-export function setLanguage(language: 'tr' | 'en'): string;
+export interface SetOptions {
+  /** Time-to-live in milliseconds before the key expires automatically. */
+  ttl?: number;
+  /** Preserve an existing TTL when overwriting a key's value. */
+  keepTtl?: boolean;
+}
 
-/**
- * Sets whether the database is readable or not.
- * @param {boolean} readable - Indicates whether the database should be readable.
- * @returns {boolean} The set value for readability.
- * @example db.setReadable(false);
- * @supportedAdapters **jsondb**, **bsondb**, **yamldb**, ~~mongodb~~
-*/
-export function setReadable(readable: boolean): boolean;
+export interface QueryOperators<T = any> {
+  $eq?: T;
+  $ne?: T;
+  $gt?: number;
+  $gte?: number;
+  $lt?: number;
+  $lte?: number;
+  $in?: any[];
+  $nin?: any[];
+  $includes?: any;
+  $regex?: RegExp | string;
+  $exists?: boolean;
+}
 
-/**
- * Sets whether to allow blank data in the database.
- * @param {boolean} noBlankData - Indicates whether blank data is allowed.
- * @returns {boolean} The set value for allowing blank data.
- * @example db.setNoBlankData(false);
- * @supportedAdapters jsondb, bsondb, ~~yamldb~~, ~~mongodb~~
-*/
-export function setNoBlankData(noBlankData: boolean): boolean;
+export type FindQuery<T = Record<string, any>> =
+  | { [K in keyof T]?: T[K] | QueryOperators<T[K]> }
+  | Record<string, any>
+  | ((doc: T) => boolean);
 
-/**
- * Sets whether to check for updates.
- * @param {boolean} checkUpdates - Indicates whether to check for updates.
- * @returns {boolean} The set value for checking updates.
- * @example db.setCheckUpdates(true);
- * @supportedAdapters **jsondb**, **bsondb**, **yamldb**, **mongodb**
-*/
-export function setCheckUpdates(checkUpdates: boolean): boolean;
+export interface FindOptions<T = Record<string, any>> {
+  sort?: Record<string, 1 | -1 | 'asc' | 'desc'> | ((a: T, b: T) => number);
+  limit?: number;
+  skip?: number;
+}
 
-/**
- * Sets the adapter for the database.
- * @param {('jsondb' | 'mongodb' | 'bsondb' | 'yamldb')} adapter - The database adapter.
- * @returns {true} Always returns true.
- * @example db.setAdapter('jsondb');
- * @supportedAdapters **jsondb**, **bsondb**, **yamldb**, **mongodb**
-*/
-export function setAdapter(adapter: 'jsondb' | 'mongodb' | 'bsondb' | 'yamldb' | 'multifile-jsondb', options?: MongoOptions): true;
+export interface KeyDataPair<T = DataValue> {
+  key: string;
+  data: T;
+}
 
-/**
- * Sets the folder name for the database.
- * @param {string} folderName - The name of the folder.
- * @returns {true} Always returns true.
- * @example db.setFolder('mzrdb');
- * @supportedAdapters **jsondb**, **bsondb**, **yamldb**, **mongodb**
-*/
-export function setFolder(folderName: string): true;
+export interface PingMetrics {
+  read: string;
+  write: string;
+  average: string;
+}
 
-/**
- * Sets the file name for the database.
- * @param {string} fileName - The name of the file.
- * @returns {true} Always returns true.
- * @example db.setFile('mzrdb');
- * @supportedAdapters **jsondb**, **bsondb**, **yamldb**, **mongodb**
-*/
-export function setFile(fileName: string): true;
+export declare class BaseAdapter {
+  constructor(options?: Record<string, any>);
+  get(key: string): any;
+  set(key: string, data: any, options?: SetOptions): any;
+  delete(key: string): boolean;
+  getAllData(): Record<string, any>;
+  deleteAll(): boolean;
+}
 
-/**
- * Change the seperator for making nested objects.
- * @param {string} seperator - Separator symbol.
- * @returns {true} Always returns true.
- * @example db.setSeperator('-');
- * @supportedAdapters **jsondb**, **bsondb**, **yamldb**, **mongodb**
-*/
-export function setSeperator(seperator: string): true;
+export declare class MzrDB {
+  constructor(options?: MzrDBOptions);
 
-/**
- * Sets a key-value pair in the database.
- * @param {string} key - The key for the data.
- * @param {any} value - The value to be stored.
- * @returns {data} The stored data.
- * @example db.set('key', 'value');
- * @supportedAdapters **jsondb**, **bsondb**, **yamldb**, **mongodb**
-*/
-export function set(key: string, value: any): data;
+  readonly version: string;
+  readonly size: string;
+  readonly ping: PingMetrics;
 
-/**
- * Deletes a key from the database.
- * @param {string} key - The key to be deleted.
- * @returns {boolean} Indicates whether the key was successfully deleted.
- * @example db.delete('key');
- * @supportedAdapters **jsondb**, **bsondb**, **yamldb**, **mongodb**
-*/
-export function del(key: string): boolean;
+  static registerAdapter(name: string, AdapterClass: new (options?: any) => any): boolean;
+  static getRegisteredAdapters(): string[];
+  registerAdapter(name: string, AdapterClass: new (options?: any) => any): boolean;
 
-/**
- * Retrieves the value associated with a key from the database.
- * @param {string} key - The key to retrieve the value.
- * @returns {data} The value associated with the key.
- * @example db.get('key');
- * @supportedAdapters **jsondb**, **bsondb**, **yamldb**, **mongodb**
-*/
-export function get(key: string): data;
+  on(event: 'set' | 'delete' | 'clear' | 'error' | string, listener: (...args: any[]) => void): this;
+  once(event: string, listener: (...args: any[]) => void): this;
+  off(event: string, listener: (...args: any[]) => void): this;
 
-/**
- * Fetches the value associated with a key from the database.
- * @param {string} key - The key to fetch the value.
- * @returns {data} The fetched value.
- * @example db.fetch('key');
- * @supportedAdapters **jsondb**, **bsondb**, **yamldb**, **mongodb**
-*/
-export function fetch(key: string): data;
+  setLanguage(language: SupportedLanguage): string;
+  setReadable(readable: boolean): boolean;
+  setNoBlankData(noBlankData: boolean): boolean;
+  setCheckUpdates(checkUpdates: boolean): boolean;
+  setShowSupportLink(showSupportLink: boolean): boolean;
+  setEncryption(encryptionKey: string | null): boolean;
+  setAutoFlush(autoFlush: boolean): boolean;
+  setAdapter(adapter: AdapterName | (new (options?: any) => any), options?: MongoOptions | Record<string, any>): true;
+  setFolder(folderName: string): true;
+  setFile(fileName: string): true;
+  setSeperator(separator: string): true;
+  setSeparator(separator: string): true;
+  setOptions(): any;
 
-/**
- * Checks if a key exists in the database.
- * @param {string} key - The key to check.
- * @returns {boolean} Indicates whether the key exists.
- * @example db.has('key');
- * @supportedAdapters **jsondb**, **bsondb**, **yamldb**, **mongodb**
-*/
-export function has(key: string): boolean;
+  set<T = DataValue>(key: string, value: T, options?: SetOptions): T;
+  get<T = DataValue>(key: string): T | undefined;
+  fetch<T = DataValue>(key: string): T | undefined;
+  has(key: string): boolean;
+  check(key: string): boolean;
+  type(key: string): string | null;
+  del(key: string): boolean;
+  delete(key: string): boolean;
 
-/**
- * Checks if a key exists in the database.
- * @param {string} key - The key to check.
- * @returns {boolean} Indicates whether the key exists.
- * @example db.check('key');
- * @supportedAdapters **jsondb**, **bsondb**, **yamldb**, **mongodb**
-*/
-export function check(key: string): boolean;
+  ensure<T = DataValue>(key: string, defaultValue: T): T;
+  update<T = DataValue>(key: string, updater: (current: T | undefined) => T, options?: SetOptions): T;
+  setMany(entries: Record<string, any> | Array<[string, any]>, options?: SetOptions): Record<string, any>;
+  getMany<T = DataValue>(keys: string[]): Record<string, T | undefined>;
+  deleteMany(keys: string[]): number;
 
-/**
- * Retrieves the data type of a key in the database.
- * @param {string} key - The key to check.
- * @returns {string} The data type of the key.
- * @example db.type('key');
- * @supportedAdapters **jsondb**, **bsondb**, **yamldb**, **mongodb**
-*/
-export function type(key: string): string;
+  ttl(key: string): number | null;
+  persist(key: string): boolean;
+  pruneExpired(): number;
 
-/**
- * Pushes a value to an array associated with a key in the database.
- * @param {string} key - The key for the array.
- * @param {any} value - The value to push.
- * @returns {any[]} The updated array.
- * @example db.push('key', 'value');
- * @supportedAdapters **jsondb**, **bsondb**, **yamldb**, **mongodb**
-*/
-export function push(key: string, value: any): any[];
+  add(key: string, value: number): number;
+  subtract(key: string, value: number): number;
+  sub(key: string, value: number): number;
 
-/**
- * Removes a value from an array associated with a key in the database.
- * @param {string} key - The key for the array.
- * @param {any} value - The value to remove.
- * @returns {any[]} The updated array.
- * @example db.unpush('key', 'value');
- * @supportedAdapters **jsondb**, **bsondb**, **yamldb**, **mongodb**
-*/
-export function unpush(key: string, value: any): any[];
+  push<T = any>(key: string, value: T): T[];
+  unpush<T = any>(key: string, value: T): T[];
+  setByPriority<T = any>(key: string, value: T, index: number): T[] | false;
+  delByPriority<T = any>(key: string, index: number): T[] | false;
 
-/**
- * Adds a numerical value to the existing value associated with a key.
- * @param {string} key - The key for the numeric value.
- * @param {number} value - The value to add.
- * @returns {number} The updated numeric value.
- * @example db.add('key', 1);
- * @supportedAdapters **jsondb**, **bsondb**, **yamldb**, **mongodb**
-*/
-export function add(key: string, value: number): number;
+  all(mode?: 'all'): Record<string, DataValue>;
+  all(mode: 'object'): Array<[string, DataValue]>;
+  all(mode: 'keys'): string[];
+  all(mode: 'values'): DataValue[];
+  all(mode?: 'all' | 'object' | 'keys' | 'values'): any;
+  getAll(): Record<string, DataValue>;
+  fetchAll(): Record<string, DataValue>;
+  deleteAll(): true;
+  clear(): true;
 
-/**
- * Subtracts a numerical value from the existing value associated with a key.
- * @param {string} key - The key for the numeric value.
- * @param {number} value - The value to subtract.
- * @returns {number} The updated numeric value.
- * @example db.subtract('key', 1);
- * @supportedAdapters **jsondb**, **bsondb**, **yamldb**, **mongodb**
-*/
-export function subtract(key: string, value: number): number;
+  startsWith<T = DataValue>(prefix: string): Array<KeyDataPair<T>>;
+  includes<T = DataValue>(substring: string): Array<KeyDataPair<T>>;
+  endsWith<T = DataValue>(suffix: string): Array<KeyDataPair<T>>;
 
-/**
- * Subtracts a numerical value from the existing value associated with a key.
- * @param {string} key - The key for the numeric value.
- * @param {number} value - The value to subtract.
- * @returns {number} The updated numeric value.
- * @example db.sub('key', 1);
- * @supportedAdapters **jsondb**, **bsondb**, **yamldb**, **mongodb**
-*/
-export function sub(key: string, value: number): number;
+  backup(fileName: string): true | string;
+  loadBackup(filePath: string): true;
+  destroy(): true;
+  flush(): boolean;
+  close(): boolean;
+  length(type?: 'all' | 'char' | 'object' | 'word'): number;
 
-/**
- * Sets a value at a specific index in an array associated with a key in the database.
- * @param {string} key - The key for the array.
- * @param {any} value - The value to set.
- * @param {number} index - The index to set the value.
- * @returns {data} The updated data.
- * @example db.setByPriority('key', 'value', 0);
- * @supportedAdapters **jsondb**, **bsondb**, **yamldb**, **mongodb**
-*/
-export function setByPriority(key: string, value: any, index: number): data;
+  move(quickDB: QuickDB): Promise<true>;
+  moveToMongo(jsondb: string | Record<string, any>): Promise<true>;
+  uptime(): Promise<number>;
+  connection(): Promise<string | boolean>;
+  connecetion(): Promise<string | boolean>;
+  disconnect(): Promise<boolean>;
+  exports(fileName: string): true | Promise<true>;
+  export(fileName: string): true | Promise<true>;
+  deleteMongo(): true;
 
-/**
- * Deletes a value at a specific index in an array associated with a key in the database.
- * @param {string} key - The key for the array.
- * @param {any} value - The value to delete.
- * @param {number} index - The index to delete the value.
- * @returns {data} The updated data.
- * @example db.delByPriority('key', 'value', 0);
- * @supportedAdapters **jsondb**, **bsondb**, **yamldb**, **mongodb**
-*/
-export function delByPriority(key: string, value: any, index: number): data;
+  find<T = Record<string, any>>(key: string, query: FindQuery<T>, options?: FindOptions<T>): T[];
+  findOne<T = Record<string, any>>(key: string, query: FindQuery<T>): T | null;
+  findAndUpdate<T = Record<string, any>>(
+    key: string,
+    query: FindQuery<T>,
+    update: Partial<T> | ((doc: T) => Partial<T>)
+  ): Array<{ old: T; new: T }>;
+  findAndDelete<T = Record<string, any>>(key: string, query: FindQuery<T>): T[];
+  findOneAndUpdate<T = Record<string, any>>(
+    key: string,
+    query: FindQuery<T>,
+    update: Partial<T> | ((doc: T) => Partial<T>)
+  ): { old: T; new: T };
+  findOneAndDelete<T = Record<string, any>>(key: string, query: FindQuery<T>): T;
 
-/**
- * Retrieves all data from the database.
- * @param {('all' | 'object' | 'keys' | 'values')} key - The type of data to retrieve.
- * @returns {{ [key: string]: data }} The requested data.
- * @example db.all('object');
- * @supportedAdapters **jsondb**, **bsondb**, **yamldb**, **mongodb**
-*/
-export function all(key?: 'all' | 'object' | 'keys' | 'values'): { [key: string]: data };
+  tables(): string[];
+  migrate(sourcePath?: string): true;
+}
 
-/**
- * Retrieves all data from the database.
- * @returns {{ [key: string]: data }} All data in the database.
- * @example db.getAll();
- * @supportedAdapters **jsondb**, **bsondb**, **yamldb**, **mongodb**
-*/
-export function getAll(): { [key: string]: data };
+export interface MzrDBSingleton extends MzrDB {
+  MzrDB: typeof MzrDB;
+  createDatabase: typeof createDatabase;
+  registerAdapter: typeof registerAdapter;
+  BaseAdapter: typeof BaseAdapter;
+  default: MzrDBSingleton;
+}
 
-/**
- * Fetches all data from the database.
- * @returns {{ [key: string]: data }} All fetched data.
- * @example db.fetchAll();
- * @supportedAdapters **jsondb**, **bsondb**, **yamldb**, **mongodb**
-*/
-export function fetchAll(): { [key: string]: data };
+export declare const version: string;
+export declare const size: string;
+export declare const ping: PingMetrics;
 
-/**
- * Deletes all data from the database.
- * @returns {true} Always returns true.
- * @example db.deleteAll();
- * @supportedAdapters **jsondb**, **bsondb**, **yamldb**, **mongodb**
-*/
-export function deleteAll(): true;
+export declare function createDatabase(options?: MzrDBOptions): MzrDB;
+export declare function registerAdapter(name: string, AdapterClass: new (options?: any) => any): boolean;
+export declare function on(event: 'set' | 'delete' | 'clear' | 'error' | string, listener: (...args: any[]) => void): MzrDBSingleton;
+export declare function once(event: string, listener: (...args: any[]) => void): MzrDBSingleton;
+export declare function off(event: string, listener: (...args: any[]) => void): MzrDBSingleton;
 
-/**
- * Clears the entire database.
- * @returns {true} Always returns true.
- * @example db.clear();
- * @supportedAdapters **jsondb**, **bsondb**, **yamldb**, **mongodb**
-*/
-export function clear(): true;
+export declare function setLanguage(language: SupportedLanguage): string;
+export declare function setReadable(readable: boolean): boolean;
+export declare function setNoBlankData(noBlankData: boolean): boolean;
+export declare function setCheckUpdates(checkUpdates: boolean): boolean;
+export declare function setShowSupportLink(showSupportLink: boolean): boolean;
+export declare function setEncryption(encryptionKey: string | null): boolean;
+export declare function setAutoFlush(autoFlush: boolean): boolean;
+export declare function setAdapter(adapter: AdapterName | (new (options?: any) => any), options?: MongoOptions | Record<string, any>): true;
+export declare function setFolder(folderName: string): true;
+export declare function setFile(fileName: string): true;
+export declare function setSeperator(separator: string): true;
+export declare function setSeparator(separator: string): true;
+export declare function setOptions(): any;
 
-/**
- * Creates a backup of the database.
- * @param {string} fileName - The backup name. In multifile-jsondb this creates a folder with table json files.
- * @returns {true} Always returns true.
- * @example db.backup('mzrdb-backup');
- * @supportedAdapters **jsondb**, **bsondb**, **yamldb**, **mongodb**, **multifile-jsondb**
-*/
-export function backup(fileName: string): true;
+export declare function set<T = DataValue>(key: string, value: T, options?: SetOptions): T;
+export declare function get<T = DataValue>(key: string): T | undefined;
+export declare function fetch<T = DataValue>(key: string): T | undefined;
+export declare function has(key: string): boolean;
+export declare function check(key: string): boolean;
+export declare function type(key: string): string | null;
+export declare function del(key: string): boolean;
 
-/**
- * Moves data from another QuickDB instance to the current database.
- * @param {QuickDB} QuickDB - The QuickDB instance to move data from.
- * @returns {true} Always returns true.
- * @example const quickdb = require('quick.db');
- * await db.move(quickdb);
- * @supportedAdapters **jsondb**, **bsondb**, **yamldb**, ~~mongodb~~
-*/
-export function move(QuickDB: QuickDB): true;
+export declare function ensure<T = DataValue>(key: string, defaultValue: T): T;
+export declare function update<T = DataValue>(key: string, updater: (current: T | undefined) => T, options?: SetOptions): T;
+export declare function setMany(entries: Record<string, any> | Array<[string, any]>, options?: SetOptions): Record<string, any>;
+export declare function getMany<T = DataValue>(keys: string[]): Record<string, T | undefined>;
+export declare function deleteMany(keys: string[]): number;
 
-/**
- * Checks if a key starts with a specific string in the database.
- * @param {string} key - The key to check.
- * @returns {data} The matching data.
- * @example db.startsWith('ke');
- * @supportedAdapters **jsondb**, **bsondb**, **yamldb**, ~~mongodb~~
-*/
-export function startsWith(key: string): data;
+export declare function ttl(key: string): number | null;
+export declare function persist(key: string): boolean;
+export declare function pruneExpired(): number;
 
-/**
- * Checks if a key includes a specific string in the database.
- * @param {string} key - The key to check.
- * @returns {data} The matching data.
- * @example db.includes('e');
- * @supportedAdapters **jsondb**, **bsondb**, **yamldb**, ~~mongodb~~
-*/
-export function includes(key: string): data;
+export declare function add(key: string, value: number): number;
+export declare function subtract(key: string, value: number): number;
+export declare function sub(key: string, value: number): number;
 
-/**
- * Checks if a key ends with a specific string in the database.
- * @param {string} key - The key to check.
- * @returns {string[]} The matching strings.
- * @example db.endsWith('ey');
- * @supportedAdapters **jsondb**, **bsondb**, **yamldb**, ~~mongodb~~
-*/
-export function endsWith(key: string): string[];
+export declare function push<T = any>(key: string, value: T): T[];
+export declare function unpush<T = any>(key: string, value: T): T[];
+export declare function setByPriority<T = any>(key: string, value: T, index: number): T[] | false;
+export declare function delByPriority<T = any>(key: string, index: number): T[] | false;
 
-/**
- * Destroys the entire database.
- * @returns {true} Always returns true.
- * @example db.destroy();
- * @supportedAdapters **jsondb**, **bsondb**, **yamldb**, **mongodb**
-*/
-export function destroy(): true;
+export declare function all(mode?: 'all'): Record<string, DataValue>;
+export declare function all(mode: 'object'): Array<[string, DataValue]>;
+export declare function all(mode: 'keys'): string[];
+export declare function all(mode: 'values'): DataValue[];
+export declare function all(mode?: 'all' | 'object' | 'keys' | 'values'): any;
+export declare function getAll(): Record<string, DataValue>;
+export declare function fetchAll(): Record<string, DataValue>;
+export declare function deleteAll(): true;
+export declare function clear(): true;
 
-/**
- * Loads data from a backup file or backup folder into the database.
- * @param {string} filePath - The path to the backup file or folder.
- * @returns {true} Always returns true.
- * @example db.loadBackup('./mzrdb-backup');
- * @supportedAdapters **jsondb**, **bsondb**, **yamldb**, ~~mongodb~~, **multifile-jsondb**
-*/
-export function loadBackup(filePath: string): true;
+export declare function startsWith<T = DataValue>(prefix: string): Array<KeyDataPair<T>>;
+export declare function includes<T = DataValue>(substring: string): Array<KeyDataPair<T>>;
+export declare function endsWith<T = DataValue>(suffix: string): Array<KeyDataPair<T>>;
 
-/**
- * Moves data from a JSON database file to a MongoDB database.
- * @param {string} jsondb - The path to the JSON database file.
- * @returns {true} Always returns true.
- * @example const jsondb = require('../yourFile.json');
- * db.moveToMongo(jsondb);
- * @supportedAdapters **jsondb**, ~~bsondb~~, ~~yamldb~~, ~~mongodb~~
-*/
-export function moveToMongo(jsondb: string): true;
+export declare function backup(fileName: string): true | string;
+export declare function loadBackup(filePath: string): true;
+export declare function destroy(): true;
+export declare function flush(): boolean;
+export declare function close(): boolean;
+export declare function length(type?: 'all' | 'char' | 'object' | 'word'): number;
 
-/**
- * Retrieves the uptime of the MongoDB database.
- * @returns {number} The uptime in milliseconds.
- * @example await db.uptime();
- * @supportedAdapters ~~jsondb~~, ~~bsondb~~, ~~yamldb~~, **mongodb**
-*/
-export function uptime(): number;
+export declare function move(quickDB: QuickDB): Promise<true>;
+export declare function moveToMongo(jsondb: string | Record<string, any>): Promise<true>;
+export declare function uptime(): Promise<number>;
+export declare function connection(): Promise<string | boolean>;
+export declare function connecetion(): Promise<string | boolean>;
+export declare function disconnect(): Promise<boolean>;
+export declare function exports(fileName: string): true | Promise<true>;
+export declare function deleteMongo(): true;
 
-/**
- * Checks the MongoDB database connection status.
- * @returns {true} Always returns true.
- * @example await db.connecetion();
- * @supportedAdapters ~~jsondb~~, ~~bsondb~~, ~~yamldb~~, **mongodb**
-*/
-export function connecetion(): true;
+export declare function find<T = Record<string, any>>(key: string, query: FindQuery<T>, options?: FindOptions<T>): T[];
+export declare function findOne<T = Record<string, any>>(key: string, query: FindQuery<T>): T | null;
+export declare function findAndUpdate<T = Record<string, any>>(
+  key: string,
+  query: FindQuery<T>,
+  update: Partial<T> | ((doc: T) => Partial<T>)
+): Array<{ old: T; new: T }>;
+export declare function findAndDelete<T = Record<string, any>>(key: string, query: FindQuery<T>): T[];
+export declare function findOneAndUpdate<T = Record<string, any>>(
+  key: string,
+  query: FindQuery<T>,
+  update: Partial<T> | ((doc: T) => Partial<T>)
+): { old: T; new: T };
+export declare function findOneAndDelete<T = Record<string, any>>(key: string, query: FindQuery<T>): T;
 
-/**
- * Disconnects from the MongoDB database.
- * @returns {true} Always returns true.
- * @example await db.disconnect();
- * @supportedAdapters ~~jsondb~~, ~~bsondb~~, ~~yamldb~~, **mongodb**
-*/
-export function disconnect(): true;
-
-/**
- * Exports data from the MongoDB database to a file.
- * @param {string} fileName - The name of the file to export data.
- * @returns {string} Always returns true.
- * @example await db.export('yourFileName');
- * @supportedAdapters ~~jsondb~~, ~~bsondb~~, ~~yamldb~~, **mongodb**
-*/
-export function exports(fileName: string): true;
-
-/**
- * Closes the MongoDB database and switches to the jsondb database system.
- * @returns {true} Always returns true.
- * @example db.deleteMongo();
- * @supportedAdapters **jsondb**, **bsondb**, **yamldb**, **mongodb**
-*/
-export function deleteMongo(): true;
-
-/**
- * Gets the length of the database.
- * @param {('all' | 'char' | 'object')} [type='all'] - Optional. Specifies the type of length to retrieve.
- *   - 'all': Total length of the database.
- *   - 'char': Total character length of all values in the database.
- *   - 'object': Number of key-value pairs in the database.
- * @returns {number} The length of the database based on the specified type.
- * @example await db.length();
- * @example await db.length('char');
- * @example await db.length('object');
- * @supportedAdapters **jsondb**, **bsondb**, **yamldb**, **mongodb**
-*/
-export function length(type?: 'all' | 'char' | 'object'): number;
-
-/**
- * Finds documents in the database based on a key and query.
- * @param {string} key - The key of the document to search.
- * @param {object} query - The query object to filter the documents.
- * @returns {Array<object>} An array of matching documents.
- * @throws {TypeError} Throws an error if the key is not a non-empty string or if the query is not an object.
- * @example db.find('users', { age: 17 });
-*/
-export function find(key: string, query: object): Array<object>;
-
-/**
- * Finds and updates documents in the database.
- * @param {string} key - The key to identify the dataset.
- * @param {object} query - The query to match documents.
- * @param {object} update - The update to apply to the matched documents.
- * @returns {Array<{ old: object, new: object }>} An array of objects containing old and new versions of the updated documents.
- * @example db.findAndUpdate('users', { name: 'Kaan' }, { age: 17 });
-*/
-export function findAndUpdate(key: string, query: object, update: object): Array<{ old: object, new: object }>;
-
-/**
- * Finds and deletes documents in the database.
- * @param {string} key - The key to identify the dataset.
- * @param {object} query - The query to match documents.
- * @returns {Array<object>} An array of objects representing the deleted documents.
- * @example db.findAndDelete('users', { name: 'Kaan' });
-*/
-export function findAndDelete(key: string, query: object): Array<object>;
-
-/**
- * Finds a single document and updates it in the database.
- * @param {string} key - The key to identify the dataset.
- * @param {object} query - The query to match a document.
- * @param {object} update - The update to apply to the matched document.
- * @returns {{ old: object, new: object }} An object containing the old and new version of the updated document.
- * @example db.findOneAndUpdate('users', { name: 'Kaan' }, { age: 17 });
-*/
-export function findOneAndUpdate(key: string, query: object, update: object): { old: object, new: object };
-
-/**
- * Finds a single document and deletes it from the database.
- * @param {string} key - The key to identify the dataset.
- * @param {object} query - The query to match a document.
- * @returns {object} The deleted document.
- * @example db.findOneAndDelete('users', { name: 'Kaan' });
-*/
-export function findOneAndDelete(key: string, query: object): object;
-
-/**
- * Finds the first document that matches the query from the specified key.
- * @param {string} key - The key for the collection.
- * @param {Object} query - The query object to match documents.
- * @returns {Object | null} The first document that matches the query, or null if no document matches.
- * @throws {TypeError} If the key is not a non-empty string or if the query is not an object.
- * @throws {Error} If the data retrieved from the key is not an array.
- * @example db.findOne('users', { name: 'Kaan' });
-*/
-export function findOne(key: string, query: Record<string, any>): Record<string, any> | null;
-
+export declare function tables(): string[];
+export declare function migrate(sourcePath?: string): true;
 
 export { del as delete };
 export { exports as export };
 
-/**
- * Returns a list of all table names in the database.
- * Only available with the multifile-jsondb adapter.
- * @returns {string[]} Array of table names
- * @example db.tables();
- * @supportedAdapters ~~jsondb~~, ~~bsondb~~, ~~yamldb~~, ~~mongodb~~, **multifile-jsondb**
- */
-export function tables(): string[];
-
-/**
- * Migrates data from a single mzrdb.json file to multi-file format.
- * Only available with the multifile-jsondb adapter.
- * Non-Latin characters in table names are normalized to ASCII file names and the renamed tables are logged.
- * @param {string} [sourcePath] Optional path to source JSON file
- * @returns {true} Always returns true on success
- * @example db.migrate();
- * @example db.migrate('./oldDatabase/mzrdb.json');
- * @supportedAdapters ~~jsondb~~, ~~bsondb~~, ~~yamldb~~, ~~mongodb~~, **multifile-jsondb**
- */
-export function migrate(sourcePath?: string): true;
+declare const defaultDb: MzrDBSingleton;
+export default defaultDb;

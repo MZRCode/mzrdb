@@ -1,0 +1,103 @@
+# mzrdb - Full LLM & Agent Technical Reference
+
+## Overview
+`mzrdb` is a Node.js and TypeScript database library providing a single consistent API across multiple storage backends:
+- `jsondb` (default, single JSON file, synchronous)
+- `multifile-jsondb` (splits top-level object keys into separate atomic `.json` table files, in-memory table cache, synchronous)
+- `sqlitedb` (built-in `node:sqlite` on Node >=22.5 or `better-sqlite3` fallback, WAL mode, synchronous)
+- `memorydb` (ephemeral in-memory store, synchronous)
+- `bsondb` (binary `.bson` file via optional `bson`, synchronous)
+- `yamldb` (`.yaml` file via optional `yaml`, synchronous)
+- `mongodb` (Mongoose backend via optional `mongoose`, **asynchronous - all CRUD calls return Promises and require `await`**)
+- Custom adapters via `registerAdapter(name, AdapterClass)` extending `BaseAdapter`
+
+## Initialization Patterns
+
+### Isolated Instances (Recommended)
+```js
+const { createDatabase, MzrDB } = require('mzrdb');
+// or ESM: import { createDatabase, MzrDB } from 'mzrdb';
+
+const db = createDatabase({
+  adapter: 'multifile-jsondb', // 'jsondb' | 'multifile-jsondb' | 'sqlitedb' | 'bsondb' | 'yamldb' | 'memorydb' | 'mongodb'
+  folder: './data',
+  file: 'main',
+  separator: '.',               // also accepts legacy 'seperator'
+  readable: true,
+  noBlankData: false,
+  language: 'en',               // 'en' | 'tr' | 'es' | 'de' | 'pt'
+  showSupportLink: false,       // hide Discord link in thrown errors
+  encryptionKey: undefined,     // optional AES-256-GCM passphrase
+  autoFlush: true,              // multifile-jsondb: false enables debounced batch writes
+  writeDelay: 100,
+  checkUpdates: false,
+});
+```
+
+### Legacy Singleton
+```js
+const db = require('mzrdb');
+db.setAdapter('multifile-jsondb');
+db.setFolder('./data');
+db.setFile('main');
+db.setReadable(true);
+```
+
+## Exact Method Signatures & Rules
+
+### Core Key-Value
+- `set(key, data, { ttl?, keepTtl? }?)` -> stores `data` (supports `0`, `false`, `""`, `null`; only `undefined` throws). Optional `ttl` in milliseconds.
+- `get(key)` / `fetch(key)` -> returns value or `undefined` if missing or TTL expired.
+- `has(key)` / `check(key)` -> returns `boolean` (`true` for `0`, `false`, `""`, objects, arrays; `false` for `undefined`/`null`).
+- `type(key)` -> `'string' | 'number' | 'boolean' | 'object' | 'array' | 'null'`.
+- `delete(key)` / `del(key)` -> returns `boolean`.
+- `ensure(key, defaultValue)` -> returns existing value if `!== undefined`, otherwise sets and returns `defaultValue`.
+- `update(key, (current) => nextValue, options?)` -> updates atomically from current value; deletes key if callback returns `undefined`.
+- `setMany(entriesObjectOrPairs, options?)` -> batched multi-key write (single disk/transaction write where supported).
+- `getMany(keysArray)` -> `{ [key]: value }`.
+- `deleteMany(keysArray)` -> number of deleted keys.
+
+### TTL
+- `ttl(key)` -> remaining ms (`number`), `0` if just expired, or `null` if no TTL.
+- `persist(key)` -> removes TTL so key never expires (`boolean`).
+- `pruneExpired()` -> deletes all expired keys and returns count.
+
+### Numbers & Arrays
+- `add(key, number)` -> increments and returns new number.
+- `subtract(key, number)` / `sub(key, number)` -> decrements; deletes key and returns `0` when result `<= 0`.
+- `push(key, item)` -> appends to array (creates array if missing) and returns array.
+- `unpush(key, item)` -> removes matching primitive or deep-equal object from array.
+- `setByPriority(key, value, oneBasedIndex)` -> replaces 1-based array element.
+- `delByPriority(key, oneBasedIndex)` -> removes 1-based array element.
+
+### Queries (for arrays of objects stored at `key`)
+- `find(key, query, options?)`:
+  - `query`: plain object `{ age: 18 }`, operator object `{ score: { $gte: 100, $lt: 500 }, role: { $in: ['admin', 'mod'] } }`, or predicate `(doc) => boolean`.
+  - Supported operators: `$eq`, `$ne`, `$gt`, `$gte`, `$lt`, `$lte`, `$in`, `$nin`, `$includes`, `$regex`, `$exists`.
+  - `options`: `{ sort?: { field: -1 | 1 | 'asc' | 'desc' } | compareFn, limit?: number, skip?: number }`.
+- `findOne(key, query)` -> first match or `null`.
+- `findAndUpdate(key, query, updateOrFn)` -> `Array<{ old, new }>`.
+- `findOneAndUpdate(key, query, updateOrFn)` -> `{ old, new }` (throws if no match).
+- `findAndDelete(key, query)` -> deleted docs array.
+- `findOneAndDelete(key, query)` -> deleted doc (throws if no match).
+
+### Scanning, Maintenance & Multi-File
+- `all('all' | 'object' | 'keys' | 'values')` / `getAll()` / `fetchAll()`
+- `startsWith(prefix)`, `endsWith(suffix)`, `includes(substring)` -> `Array<{ key, data }>`
+- `deleteAll()` / `clear()`, `destroy()`, `flush()`, `close()`
+- `backup(nameWithoutExt)`, `loadBackup(path)`
+- `export(fileName)` / `exports(fileName)`
+- `length('all' | 'object')`, `size`, `ping`, `version`
+- `tables()` (only `multifile-jsondb`), `migrate(sourcePath?)` (only `multifile-jsondb`)
+- `move(quickDbInstance)` (async), `moveToMongo(jsonObjectOrPath)` (async)
+- MongoDB-only async helpers: `uptime()`, `connection()`, `disconnect()`, `deleteMongo()`
+
+## Common Pitfalls for AI Code Generation
+1. Never call `db.connecetion()` in new code - prefer `await db.connection()` (legacy spelling kept only as an alias).
+2. Always `await` all methods when `adapter === 'mongodb'`. Local adapters (`jsondb`, `multifile-jsondb`, `sqlitedb`, `bsondb`, `yamldb`, `memorydb`) are synchronous.
+3. Never pass `__proto__`, `constructor`, `prototype`, or `../` in keys; mzrdb throws `TypeError` to prevent prototype pollution and path traversal.
+4. Call `db.flush()` or `db.close()` before exit if `autoFlush: false` is set on `multifile-jsondb`.
+
+## CLI & MCP
+- `npx mzrdb info|tables|get|set|delete|find|migrate|backup|export`
+- `npx mzrdb mcp --adapter multifile-jsondb --folder ./mzrdb` (read-only stdio MCP server; pass `--write` to enable writes)

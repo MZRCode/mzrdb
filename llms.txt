@@ -1,0 +1,16 @@
+# mzrdb
+> Lightweight, multi-adapter Node.js and TypeScript database module supporting single-file JSON, table-split Multi-file JSON (`multifile-jsondb`), zero-build SQLite (`sqlitedb`), BSON, YAML, Memory, and MongoDB with a single unified interface.
+
+## Quick Facts
+- Package: `mzrdb` (`npm install mzrdb`)
+- Runtime: Node.js `>=18.0.0` (CJS `require('mzrdb')` and ESM `import { createDatabase } from 'mzrdb'`)
+- Zero required dependencies for `jsondb`, `multifile-jsondb`, `memorydb`, and Node 22.5+ `sqlitedb`
+- Optional peer dependencies: `mongoose` (`mongodb`), `bson` (`bsondb`), `yaml` (`yamldb`), `better-sqlite3` (Node <22.5 `sqlitedb`)
+- Key capabilities: dot-notation nested paths, table-split atomic writes, non-Latin filename normalization, TTL expiration, AES-256-GCM encryption, query operators (`$gt`, `$lt`, `$in`, `$regex`, callback, `sort`, `limit`, `skip`), custom adapters (`BaseAdapter`), CLI & stdio MCP server (`npx mzrdb mcp`).
+
+## Docs & Links
+- [Main Documentation](https://github.com/mzrcode/mzrdb#readme)
+- [Full LLM Reference](/llms-full.txt)
+- [Benchmarks](/BENCHMARKS.md)
+- [TypeScript Definitions](/typings/index.d.ts)
+- [Contributing Guide](/CONTRIBUTING.md)

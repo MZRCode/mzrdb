@@ -1,44 +1,103 @@
 {
+  "name": "mzrdb",
+  "version": "1.8.0",
+  "description": "Lightweight, multi-adapter Node.js & TypeScript database module supporting single-file JSON, table-split MultiFile JSON, SQLite, BSON, YAML, Memory, and MongoDB with a single unified interface.",
+  "main": "./file/index.js",
+  "module": "./file/index.mjs",
+  "types": "./typings/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./typings/index.d.ts",
+      "import": "./file/index.mjs",
+      "require": "./file/index.js"
+    },
+    "./adapters/mongodb": "./adapters/mongodb/index.js",
+    "./adapters/*": "./adapters/*.js",
+    "./package.json": "./package.json"
+  },
+  "bin": {
+    "mzrdb": "./bin/mzrdb.js"
+  },
+  "files": [
+    "adapters/",
+    "bin/",
+    "file/",
+    "functions/",
+    "language/",
+    "typings/",
+    "skills/",
+    "BENCHMARKS.md",
+    "README.md",
+    "LICENSE",
+    "llms.txt",
+    "llms-full.txt"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "benchmark": "node benchmarks/run.js",
+    "lint:types": "node -e \"console.log('Typings present:', require('fs').existsSync('./typings/index.d.ts'))\""
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
   "author": {
     "name": "mzrdev"
   },
-  "bugs": {
-    "url": "https://github.com/mzrcode/mzrdb/issues"
-  },
-  "deprecated": false,
-  "description": "User-friendly database module supporting JSON, multifile JSON, MongoDB, YAML, and BSON formats for seamless data management.",
-  "homepage": "https://github.com/mzrcode/mzrdb#readme",
-  "keywords": [
-    "db",
-    "mzr",
-    "mzrdb",
-    "mzr-db",
-    "json",
-    "jsondb",
-    "yaml",
-    "yamldb",
-    "bson",
-    "bsondb",
-    "local",
-    "localstorage",
-    "local storage",
-    "node-json-db",
-    "database",
-    "mongo",
-    "mongodb",
-    "mongoose",
-    "mongoose database",
-    "multifile database",
-    "multifile jsondb",
-    "mutlifile json database"
-  ],
   "license": "MIT",
-  "main": "./file/index.js",
-  "types": "./typings/index.d.ts",
-  "name": "mzrdb",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/mzrcode/mzrdb.git"
   },
-  "version": "1.7.2"
+  "homepage": "https://github.com/mzrcode/mzrdb#readme",
+  "bugs": {
+    "url": "https://github.com/mzrcode/mzrdb/issues"
+  },
+  "keywords": [
+    "mzrdb",
+    "database",
+    "nodejs database",
+    "typescript database",
+    "key-value database",
+    "embedded database",
+    "json database",
+    "jsondb",
+    "multifile database",
+    "multifile jsondb",
+    "sqlite",
+    "sqlitedb",
+    "yaml database",
+    "yamldb",
+    "bson database",
+    "bsondb",
+    "mongodb",
+    "mongoose",
+    "quick.db",
+    "quickdb alternative",
+    "discord bot database",
+    "flat-file database",
+    "atomic write",
+    "ttl",
+    "mcp"
+  ],
+  "peerDependencies": {
+    "better-sqlite3": ">=9.0.0",
+    "bson": ">=6.0.0",
+    "mongoose": ">=7.0.0",
+    "yaml": ">=2.0.0"
+  },
+  "peerDependenciesMeta": {
+    "better-sqlite3": {
+      "optional": true
+    },
+    "bson": {
+      "optional": true
+    },
+    "mongoose": {
+      "optional": true
+    },
+    "yaml": {
+      "optional": true
+    }
+  },
+  "deprecated": false
 }

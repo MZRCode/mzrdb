@@ -1,279 +1,332 @@
-<div align='center'>
+<div align="center">
+
+# mzrdb
+
+**Lightweight, multi-adapter Node.js & TypeScript database module.**
+
+Store data in single-file JSON, table-split Multi-file JSON (`multifile-jsondb`), zero-dependency SQLite (`sqlitedb`), BSON, YAML, In-Memory, or MongoDB - with **a single unified interface**.
+
 <p>
-   <a href='https://nodei.co/npm/mzrdb/'><img src='https://nodei.co/npm/mzrdb.png?downloads=true&stars=true' alt='NPM info' /></a>
+  <a href="https://www.npmjs.com/package/mzrdb"><img src="https://img.shields.io/npm/v/mzrdb.svg?style=for-the-badge" alt="npm version" /></a>
+  <a href="https://www.npmjs.com/package/mzrdb"><img src="https://img.shields.io/npm/dm/mzrdb.svg?style=for-the-badge" alt="npm monthly downloads" /></a>
+  <a href="https://www.npmjs.com/package/mzrdb"><img src="https://img.shields.io/npm/dt/mzrdb.svg?style=for-the-badge" alt="npm total downloads" /></a>
+  <a href="https://www.npmjs.com/package/mzrdb"><img src="https://img.shields.io/npm/l/mzrdb.svg?style=for-the-badge" alt="MIT License" /></a>
+  <a href="https://discord.gg/ktVdQYrtXF"><img src="https://img.shields.io/badge/Support-Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Discord Support" /></a>
 </p>
+
 <p>
-    <a href='https://www.npmjs.com/package/mzrdb'><img src='https://img.shields.io/npm/dt/mzrdb.svg?style=for-the-badge' alt='Download' /></a>
-    <a href='https://www.npmjs.com/package/mzrdb'><img src='https://img.shields.io/npm/dm/mzrdb.svg?style=for-the-badge' alt='Download' /></a>
-    <a href='https://www.npmjs.com/package/mzrdb'><img src='https://img.shields.io/npm/dw/mzrdb.svg?style=for-the-badge' alt='Download' /></a>
+  <a href="https://www.buymeacoffee.com/mzrdev"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" width="120" height="30" alt="Buy Me A Coffee" /></a>
 </p>
-<p>
-    <a href='https://www.npmjs.com/package/mzrdb'><img src='https://img.shields.io/npm/l/mzrdb.svg?style=for-the-badge' alt='License' /></a>
-    <a href='https://discord.gg/ktVdQYrtXF' target='_blank'> <img alt='Discord' src='https://img.shields.io/badge/Support-Click%20here-7289d9?style=for-the-badge&logo=discord'> </a>
-    <a href='https://www.npmjs.com/package/mzrdb'><img src='https://img.shields.io/npm/v/mzrdb.svg?style=for-the-badge' alt='License' /></a>
-</p>
-<p>
-    <a href="https://www.buymeacoffee.com/mzrdev" target="_blank"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" width="120px" height="30px" alt="Buy Me A Coffee"></a>
-</p>
+
 </div>
 
-## New version 1.7.2!
-- **multifile-jsondb** was introduced in v1.7 as a new adapter that stores top-level objects in separate JSON table files.
-- It is useful when you want to split a large single JSON database into smaller table files like `afk.json`, `users.json`, or `config.json`.
-- It now supports `tables()` and `migrate()`.
-- Backups for **multifile-jsondb** now use folder-based output and can be restored from a folder.
-- Readable writes are respected during migration, backup, and table file creation.
-- Typings and documentation for **multifile-jsondb** were updated.
+---
 
-## About
-- **Designed for Beginners:** The mzrdb module simplifies working with databases for new programmers. It provides an intuitive key-value interface, making data storage and retrieval a breeze.
-- **Built on Proven Technologies:** mzrdb leverages established database tools like  Mongoose, Json, Yaml and Bson. This ensures compatibility and a familiar experience for developers.
-- **Future-Proof Flexibility:** The mzrdb module is designed with expandability in mind. Support for additional database types is planned for future releases, offering even greater flexibility.
+**mzrdb** is a zero-build, multi-adapter embedded and cloud database library for Node.js (`>=18`) and TypeScript. It solves the single-file JSON bottleneck with **`multifile-jsondb`** (splitting top-level objects into separate atomic table files) and **`sqlitedb`** (using Node.js built-in `node:sqlite`), while keeping seamless compatibility with single-file JSON, BSON, YAML, Memory, and MongoDB.
 
-## Features
-- Beginner-friendly
-- All-inclusive
-- Easy to use
-- Customizable separators
-- Key-value methods
-- Quick response times
-- Seamless database switching
+## Table of Contents
+- [Installation](#installation)
+- [Quick Start (CommonJS, ESM & TypeScript)](#quick-start)
+- [Adapters Comparison](#adapters-comparison)
+- [mzrdb vs Alternatives](#mzrdb-vs-alternatives)
+- [Verified Benchmarks](#verified-benchmarks)
+- [Key Features in v1.8](#key-features-in-v18)
+- [Core API Examples](#core-api-examples)
+- [Multi-File Table Splitting & Migration](#multi-file-table-splitting--migration)
+- [CLI & MCP Server for AI Agents](#cli--mcp-server-for-ai-agents)
+- [Frequently Asked Questions (FAQ)](#frequently-asked-questions-faq)
+- [Contributing & Support](#contributing--support)
 
-## Benefits
-- Streamlined development process
-- Optimal performance and efficiency
-- Ultimate flexibility
-- Open-source and actively maintained
-- Extensive documentation and tutorials
-- Reliable and robust solutio
+---
 
-## Moving Data From jsondb to multifile-jsondb
-If you used `jsondb` before, you do not need to change any code to move to `multifile-jsondb`; just switch the adapter and run `migrate()`.
+## Installation
+```bash
+npm install mzrdb
+```
 
-If your table names contain non-Latin characters, mzrdb converts them to ASCII file names during migration and prints the old/new names in the console.
+Optional peer dependencies (install only what you use):
 
+```bash
+npm install mongoose       # Only for 'mongodb' adapter
+npm install bson           # Only for 'bsondb' adapter
+npm install yaml           # Only for 'yamldb' adapter
+npm install better-sqlite3 # Only for 'sqlitedb' on Node.js < 22.5 (built-in on Node 22.5+)
+```
+
+---
+
+## Quick Start
+
+### CommonJS (Singleton or Isolated Instances)
 ```js
+// 1. Classic singleton API
 const db = require('mzrdb');
-
 db.setAdapter('multifile-jsondb');
+db.setReadable(true);
 
-// Migrates ./mzrdb/mzrdb.json into separate table files.
-db.migrate();
-
-// Or migrate a specific old jsondb file.
-// db.migrate('./old-db/mzrdb.json');
+db.set('users.123.name', 'Ada');
+db.add('users.123.coins', 100);
+console.log(db.get('users.123')); // { name: 'Ada', coins: 100 }
 ```
 
-## Moving Data From Quick.DB to mzrdb (Local Database)
+```js
+// 2. Isolated multi-instance API (recommended for larger apps)
+const { createDatabase } = require('mzrdb');
+
+const usersDb = createDatabase({
+  adapter: 'multifile-jsondb',
+  folder: './data',
+  readable: true,
+});
+
+const cacheDb = createDatabase({
+  adapter: 'memorydb',
+});
+
+usersDb.set('cooldown.123', true, { ttl: 60_000 }); // Auto-expires in 60s
+```
+
+### ESM & TypeScript
+
+```ts
+import { createDatabase } from 'mzrdb';
+
+interface UserProfile {
+  name: string;
+  coins: number;
+}
+
+const db = createDatabase({
+  adapter: 'sqlitedb',
+  folder: './data',
+  file: 'app',
+  encryptionKey: process.env.DB_SECRET, // Optional AES-256-GCM encryption
+});
+
+db.set<UserProfile>('users.123', { name: 'Ada', coins: 250 });
+const user = db.get<UserProfile>('users.123');
+```
+
+---
+
+## Adapters Comparison
+| Adapter | Storage Target | Extra Dependency | Sync / Async | TTL & Encryption | Best Use Case |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **`jsondb`** | Single `.json` file | None | Sync | Yes | Small bots, config files, quick prototypes |
+| **`multifile-jsondb`** | One `.json` file per table | None | Sync | Yes | Discord bots & medium apps outgrowing single JSON |
+| **`sqlitedb`** | Single `.sqlite` (WAL mode) | None (Node 22.5+) / `better-sqlite3` | Sync | Yes | High-reliability local persistence, large datasets |
+| **`memorydb`** | In-memory JS store | None | Sync | Yes | Unit tests, ephemeral caches, rate limiting |
+| **`bsondb`** | Single `.bson` binary | `bson` | Sync | Yes | Compact binary local storage |
+| **`yamldb`** | Single `.yaml` file | `yaml` | Sync | Yes | Human-editable config & settings storage |
+| **`mongodb`** | MongoDB via Mongoose | `mongoose` | Async (`await`) | Query parity | Multi-server / distributed production workloads |
+| **Custom** | User-defined (`BaseAdapter`) | Optional | Sync / Async | Customizable | Redis, Postgres, Cloudflare KV, custom backends |
+
+---
+
+## mzrdb vs Alternatives
+| Feature | **mzrdb** | `quick.db` | `lowdb` | `enmap` |
+| :--- | :--- | :--- | :--- | :--- |
+| **Multiple backends behind one API** | 7 built-in + custom plugins | SQLite only | JSON / adapter DIY | SQLite only |
+| **Table-split multi-file JSON** | Built-in (`multifile-jsondb`) | No | No | No |
+| **Zero native C++ build tools** | Yes (`jsondb`, `multifile`, Node `sqlitedb`) | Requires SQLite bindings | Yes | Requires `better-sqlite3` |
+| **MongoDB adapter included** | Yes (`mongodb`) | No | No | No |
+| **Atomic writes & path/proto guards** | Yes | SQLite WAL | Manual | SQLite WAL |
+| **Query operators (`$gt`, `$in`, `sort`, `limit`)** | Built-in | Filter callback | JS array | Filter callback |
+| **Built-in TTL & AES-256-GCM encryption** | Yes | No | No | No |
+| **CLI + MCP server for AI tools** | Built-in (`npx mzrdb`) | No | No | No |
+
+---
+
+## Verified Benchmarks
+Measured on **Node.js v26.13.0** (`linux x64`) with `node benchmarks/run.js` (5,000 bulk records, 300 incremental writes, 50 repeated reads):
+
+| Adapter | Bulk Write (5,000) | Cold Read | Hot Read (50x avg) | Incremental Write (300) | `setMany` (300) | Disk Size |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`jsondb`** | 6.82 ms | 3.48 ms | 2.892 ms | 99.79 ms | 1.17 ms | 424.54 Kb |
+| **`multifile-jsondb` (`autoFlush: true`)** | 1.73 ms | 3.06 ms | **0.008 ms** | 25.77 ms | 1.55 ms | 424.54 Kb |
+| **`multifile-jsondb` (`autoFlush: false`)** | **0.86 ms** | 3.10 ms | **0.007 ms** | **2.34 ms** | **1.08 ms** | 424.54 Kb |
+| **`sqlitedb` (`node:sqlite`)** | 7.35 ms | 3.19 ms | 2.902 ms | 96.17 ms | **0.84 ms** | 498.73 Kb |
+| **`memorydb`** | 0.11 ms | - | 0.000 ms | 0.48 ms | 1.05 ms | 424.54 Kb |
+
+> Reproduce locally anytime with `node benchmarks/run.js`. Full methodology in [BENCHMARKS.md](./BENCHMARKS.md).
+
+---
+
+## Key Features in v1.8
+- **Isolated Instances + Singleton Compatibility:** Use `createDatabase(options)` or `new MzrDB(options)` alongside classic `require('mzrdb')`.
+- **Safe Falsy Storage:** Properly stores `0`, `false`, and `""` (empty strings stripped only when `setNoBlankData(true)` is enabled).
+- **TTL (Auto-Expiration):** `db.set('cooldown.123', true, { ttl: 60000 })`, `db.ttl(key)`, `db.persist(key)`, `db.pruneExpired()`.
+- **AES-256-GCM Encryption:** Pass `encryptionKey` to encrypt stored data on disk transparently.
+- **Rich Query Engine:** Filter array collections with `$eq`, `$ne`, `$gt`, `$gte`, `$lt`, `$lte`, `$in`, `$nin`, `$includes`, `$regex`, `$exists`, or callback predicates, plus `{ sort, limit, skip }`.
+- **Batch Operations & Helpers:** `setMany()`, `getMany()`, `deleteMany()`, `ensure()`, `update()`.
+- **Events:** Listen to `db.on('set', ...)`, `db.on('delete', ...)`, `db.on('clear', ...)`.
+- **Custom Adapters:** Extend `BaseAdapter` and call `registerAdapter('my-db', MyAdapter)`.
+- **Multi-Language Error Messages:** `en`, `tr`, `es`, `de`, `pt` (disable Discord link in production with `showSupportLink: false`).
+- **Security Hardened:** Blocks `__proto__`, `constructor`, `prototype` key pollution and `../` path traversal.
+
+---
+
+## Core API Examples
+
+### Local Adapters (`jsondb`, `multifile-jsondb`, `sqlitedb`, `bsondb`, `yamldb`, `memorydb`)
 ```js
 const db = require('mzrdb');
-const quickdb = require('quick.db');
 
-await db.move(quickdb);
+db.setLanguage('en'); // 'en' | 'tr' | 'es' | 'de' | 'pt'
+db.setShowSupportLink(false); // Optional: omit Discord link from error messages
+db.setReadable(true);
+db.setNoBlankData(false);
+db.setCheckUpdates(false);
+db.setAdapter('multifile-jsondb');
+db.setFolder('mzrdb');
+db.setFile('mzrdb');
+db.setSeparator('.');
+
+// Basic key-value & dot-notation
+db.set('user.123.name', 'Kaan');
+db.set('user.123.active', false); // Falsy values are preserved safely
+db.set('user.123.warnings', 0);
+db.get('user.123.name'); // "Kaan"
+db.has('user.123.active'); // true
+db.type('user.123.warnings'); // "number"
+
+// Defaults, updates & batching
+db.ensure('user.123.coins', 100); // Sets 100 only if missing
+db.update('user.123.coins', (c) => (c || 0) + 50); // 150
+db.setMany({ 'config.theme': 'dark', 'config.lang': 'en' });
+db.getMany(['config.theme', 'config.lang']); // { 'config.theme': 'dark', 'config.lang': 'en' }
+
+// Numbers & arrays
+db.add('stats.visits', 1); // 1
+db.subtract('stats.visits', 1); // 0 (deletes key when <= 0)
+db.push('tags', 'nodejs'); // ['nodejs']
+db.push('tags', 'database'); // ['nodejs', 'database']
+db.unpush('tags', 'nodejs'); // ['database']
+db.setByPriority('tags', 'ts', 1); // ['ts']
+db.delByPriority('tags', 1); // []
+
+// Advanced array querying + leaderboard sorting
+db.set('players', [
+  { name: 'Ada', score: 300, role: 'admin' },
+  { name: 'Bob', score: 150, role: 'user' },
+  { name: 'Eve', score: 420, role: 'mod' },
+]);
+
+db.find('players', { score: { $gte: 200 } }, { sort: { score: -1 }, limit: 2 });
+// [{ name: 'Eve', score: 420, ... }, { name: 'Ada', score: 300, ... }]
+
+db.findOne('players', (p) => p.role === 'admin');
+db.findAndUpdate('players', { role: 'user' }, (p) => ({ score: p.score + 50 }));
+db.findOneAndUpdate('players', { name: 'Ada' }, { role: 'owner' });
+db.findOneAndDelete('players', { name: 'Bob' });
+
+// Key search & read all
+db.all(); // Full key-value object
+db.all('keys'); // ['user', 'config', ...]
+db.all('values'); // [...]
+db.all('object'); // [['user', {...}], ...]
+db.startsWith('user'); // [{ key: 'user', data: {...} }]
+db.includes('onfi'); // [{ key: 'config', data: {...} }]
+db.endsWith('gers');
+
+// Backups & diagnostics
+db.backup('mzrdb-backup');
+db.loadBackup('./mzrdb-backup');
+db.length('object'); // Key/table count
+db.ping; // { read: "0ms", write: "1ms", average: "0.5ms" }
+db.size; // "1.24 Kb"
+db.version; // "1.8.0"
 ```
 
-## Moving Data From mzrdb to MongoDB
+### MongoDB Adapter (`async/await`)
 ```js
-const db = require('mzrdb');
-const jsondb = require('../yourFile.json');
-db.setAdapter('mongodb', { url: 'yourMongoURL' });
+const { createDatabase } = require('mzrdb');
 
-await db.moveToMongo(jsondb);
-```
+async function main() {
+  const db = createDatabase({
+    adapter: 'mongodb',
+    url: process.env.MONGO_URL,
+    schema: 'mzrdb',
+    separator: '.',
+  });
 
-## All Mongo Adapter Methods
-```js
-const db = require('mzrdb')
-
-db.setLanguage('en') // en
-db.setCheckUpdates(true) // true
-db.setAdapter('mongodb', { url: 'yourMongoURL', schema: 'mzrdb', seperator: '.' }) // true
-db.setFolder('mzrdb') // true
-db.setFile('mzrdb') // true
-db.setSeperator('-') // true
-
-await db.set('key.mzr', 'value') // key: { mzr: "value" }
-await db.set('key', 'value') // key: "value"
-
-await db.add('key2', 1) // 1
-await db.sub('key2', 1) // 0
-await db.subtract('key2', 1) // 0
-
-await db.get('key') // "value"
-await db.fetch('key') // "value"
-
-await db.all() // { key: "value" }
-await db.getAll() // { key: "value" }
-await db.fetchAll() // { key: "value" }
-
-await db.all('object') // [[ "key", [ "value" ] ]]
-await db.all('keys') // [ "key" ]
-await db.all('values') // [ [ "value" ] ]
-
-await db.push('key', 'value') // key: ["value"]
-await db.push('key', 'mzr') // key: ["value", "mzr"]
-await db.unpush('key', 'value') // ["mzr"]
-
-await db.push('key', { mzr: 'value' }) // [ { mzr: "value" }]
-await db.push('key', { mzr2: 'value2' }) // [ { mzr: "value" }, { mzr2: "value2" } ]
-
-await db.delByPriority('key', 1) // [ { mzr2: "value2" } ]
-await db.setByPriority('key', { new2: 'This Edited!' }, 1) // [ { new2: "This Edited!" } ]
-
-await db.find('key', { mzr: 'value' }) // [ { mzr: "value" } ]
-await db.findOne('key', { mzr: 'value' }) // { mzr: "value" }
-
-await db.findAndUpdate('key', { mzr: 'value' }, { mzr: 'value2' }) // [ { old: { mzr: "value" }, new: { mzr: "value2" } } ]
-await db.findAndDelete('key', { mzr: 'value' }) // [ { mzr: "value" } ]
-
-await db.findOneAndUpdate('key', { mzr: 'value' }) // { old: { mzr: "value" }, new: { mzr: "value2" } }
-await db.findOneAndDelete('key', { mzr: 'value' }) // { mzr: "value" }
-
-await db.type('key') // string
-await db.has('key') // true
-await db.check('key') // true
-
-await db.del('key') // true
-await db.delete('key') // true
-
-await db.deleteAll() // true (Cleans database)
-await db.clear() // true (Cleans database)
-
-await db.backup('fileName') // true (Backups database)
-await db.destroy() // true (Deletes database file)
-
-await db.uptime() // 30000 (Milliseconds)
-
-await db.connecetion() // true
-await db.disconnect() // true
-await db.deleteMongo() // true
-
-await db.exports('fileName') // true (Highly advanced)
-await db.export('fileName') // true (Highly advanced)
-
-await db.length() // 20 (Character count)
-
-db.ping // { read: "1ms", write: "2ms", average: "1.5ms" }
-db.size // 11 Bytes (Database size)
-db.version // 1.6.0 (Module version)
-```
-
-## All Local Adapter Methods
-```js
-const db = require('mzrdb')
-
-db.setLanguage('en') // en
-db.setReadable(false) // false
-db.setNoBlankData(false) // false
-db.setCheckUpdates(true) // true
-db.setAdapter('jsondb') // true
-db.setFolder('mzrdb') // true
-db.setFile('mzrdb') // true
-db.setSeperator('-') // true
-
-db.set('key.mzr', 'value') // key: { mzr: "value" }
-db.set('key', 'value') // key: "value"
-
-db.add('key2', 1) // 1
-db.sub('key2', 1) // 0
-db.subtract('key2', 1) // 0
-
-db.get('key') // "value"
-db.fetch('key') // "value"
-
-db.all() // { key: "value" }
-db.getAll() // { key: "value" }
-db.fetchAll() // { key: "value" }
-
-db.all('object') // [[ "key", [ "value" ] ]]
-db.all('keys') // [ "key" ]
-db.all('values') // [ [ "value" ] ]
-
-db.push('key', 'value') // key: ["value"]
-db.push('key', 'mzr') // key: ["value", "mzr"]
-db.unpush('key', 'value') // ["mzr"]
-
-db.push('key', { mzr: 'value' }) // [ { mzr: "value" }]
-db.push('key', { mzr2: 'value2' }) // [ { mzr: "value" }, { mzr2: "value2" } ]
-
-db.delByPriority('key', 1) // [ { mzr2: "value2" } ]
-db.setByPriority('key', { new2: 'This Edited!' }, 1) // [ { new2: "This Edited!" } ]
-
-db.find('key', { mzr: 'value' }) // [ { mzr: "value" } ]
-db.findOne('key', { mzr: 'value' }) // { mzr: "value" }
-
-db.findAndUpdate('key', { mzr: 'value' }, { mzr: 'value2' }) // [ { old: { mzr: "value" }, new: { mzr: "value2" } } ]
-db.findAndDelete('key', { mzr: 'value' }) // [ { mzr: "value" } ]
-
-db.findOneAndUpdate('key', { mzr: 'value' }) // { old: { mzr: "value" }, new: { mzr: "value2" } }
-db.findOneAndDelete('key', { mzr: 'value' }) // { mzr: "value" }
-
-db.type('key') // string
-db.has('key') // true
-db.check('key') // true
-
-db.del('key') // true
-db.delete('key') // true
-
-db.deleteAll() // true (Cleans database)
-db.clear() // true (Cleans database)
-
-db.backup('fileName') // true (Backups database. multifile-jsondb creates a folder)
-db.loadBackup('./mzrdb-backup') // true
-db.destroy() // true (Deletes database file)
-
-db.startsWith('ke') // [ { key: "key", data: "value" } ]
-db.includes('e') // [ { key: "key", data: "value" } ]
-db.endsWith('ey') // [ { key: "key", data: "value" } ]
-
-db.tables() // ['mzrdb', 'users', 'orders'] (Only for multifile-jsondb)
-db.migrate() // true (Migrates ./mzrdb/mzrdb.json into multifile tables)
-db.migrate('./old-db/mzrdb.json') // true (Migrates a specific single jsondb file)
-
-db.length('object') // 1 
-db.length() // 20 (Character count)
-
-db.ping // { read: "1ms", write: "2ms", average: "1.5ms" }
-db.size // 11 Bytes (Database size)
-db.version // 1.6.0 (Module version)
-```
-
-## MultiFile Notes
-```js
-const db = require('mzrdb')
-
-db.setFolder('mzrdb')
-db.setFile('mzrdb')
-db.setReadable(true)
-db.setAdapter('multifile-jsondb')
-
-db.tables() // Lists json table files in the folder
-
-// Migrates classic single-file jsondb data into multifile format.
-// Top-level object keys become table files.
-db.migrate() // Reads ./mzrdb/mzrdb.json by default
-db.migrate('./old-db/mzrdb.json') // Reads a specific source file
-```
-
-Example migration:
-```json
-{
-  "users": {
-    "123": {
-      "name": "Kaan"
-    }
-  },
-  "config": {
-    "theme": "dark"
-  },
-  "simpleKey": "value"
+  await db.set('users.123.coins', 500);
+  await db.add('users.123.coins', 50);
+  const coins = await db.get('users.123.coins'); // 550
+  const status = await db.connection(); // "Connected with mzrdb"
+  await db.export('mongo-dump');
+  await db.disconnect();
 }
 ```
 
-Becomes:
-- `users.json` -> `{ "123": { "name": "Kaan" } }`
-- `config.json` -> `{ "theme": "dark" }`
-- `mzrdb.json` -> `{ "simpleKey": "value" }`
+---
 
-## Contact & Support
-[![Discord Server](https://api.weblutions.com/discord/invite/ktVdQYrtXF)](https://discord.gg/ktVdQYrtXF)
+## Multi-File Table Splitting & Migration
+
+### Moving from Single-File `jsondb` to `multifile-jsondb`
+Top-level objects (like `users`, `config`, `afk`) automatically become separate atomic JSON files (`users.json`, `config.json`, `afk.json`), while non-Latin characters in table names (Turkish, Greek, Cyrillic, etc.) are safely normalized to ASCII filenames (`günlük` -> `gunluk.json`).
+
+```js
+const db = require('mzrdb');
+db.setAdapter('multifile-jsondb');
+db.migrate(); // Migrates ./mzrdb/mzrdb.json (or pass a custom path)
+console.log(db.tables()); // ['mzrdb', 'users', 'config']
+```
+
+### Moving from `quick.db` or JSON to MongoDB
+```js
+const db = require('mzrdb');
+const quickdb = require('quick.db');
+await db.move(quickdb);
+```
+
+```js
+const db = require('mzrdb');
+db.setAdapter('mongodb', { url: process.env.MONGO_URL });
+await db.moveToMongo('./mzrdb/mzrdb.json');
+```
+
+---
+
+## CLI & MCP Server for AI Agents
+Use `mzrdb` directly from the terminal or connect AI coding tools (Antigravity, Claude Desktop, Cursor) to your local database via Model Context Protocol (MCP):
+
+```bash
+# Inspect database tables & stats
+npx mzrdb info --adapter multifile-jsondb --folder ./mzrdb
+npx mzrdb tables --folder ./mzrdb
+
+# Read, query, migrate, and backup
+npx mzrdb get users.123 --adapter multifile-jsondb
+npx mzrdb set config.maintenance false --adapter sqlitedb
+npx mzrdb find players '{"score":{"$gte":200}}'
+npx mzrdb migrate --source ./mzrdb/mzrdb.json --readable
+
+# Start read-only stdio MCP server (pass --write to enable edits)
+npx mzrdb mcp --adapter multifile-jsondb --folder ./mzrdb
+```
+
+---
+
+## Frequently Asked Questions (FAQ)
+
+### How do I split a large JSON database file into separate table files in Node.js?
+Switch `mzrdb` to the `multifile-jsondb` adapter and call `db.migrate()`. Every top-level object key (such as `users` or `economy`) becomes its own atomic `.json` table file without changing any `db.get('users.123')` or `db.set('users.123', data)` code in your app.
+
+### How do I switch from local JSON to MongoDB without rewriting queries?
+Initialize `mzrdb` with `adapter: 'mongodb'` (or call `db.setAdapter('mongodb', { url })`) and `await` your database calls. All core key-value, numeric, array, and `find` methods share the exact same signature across local and MongoDB adapters.
+
+### Does mzrdb require C++ build tools or Python like `better-sqlite3` or `quick.db`?
+No. `jsondb`, `multifile-jsondb`, and `memorydb` are 100% pure JavaScript with zero dependencies. On Node.js 22.5+, `sqlitedb` also runs with zero external installs using Node's built-in `node:sqlite`.
+
+### How do I store `0`, `false`, or empty strings without mzrdb rejecting them?
+`mzrdb` v1.8+ treats `undefined` as missing and preserves `0`, `false`, and `""` across all adapters. If you want empty strings and `null` automatically stripped during writes, enable `setNoBlankData(true)`.
+
+---
+
+## Contributing & Support
+Contributions, custom adapters, and language translations are welcome! See [CONTRIBUTING.md](./CONTRIBUTING.md).
+
+- **GitHub Issues:** [github.com/mzrcode/mzrdb/issues](https://github.com/mzrcode/mzrdb/issues)
+- **Discord Community:** [discord.gg/ktVdQYrtXF](https://discord.gg/ktVdQYrtXF)
+- **License:** [MIT](./LICENSE)

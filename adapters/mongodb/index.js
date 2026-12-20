@@ -1,562 +1,476 @@
 'use strict';
 
-const Base = require('./Base');
-const Schema = require('./Schema');
 const functions = require('../../functions/mongodb');
-const $ = require('lodash');
+const shared = require('../../functions/shared');
+const Schema = require('./Schema');
+const Base = require('./Base');
+const fs = require('fs');
 
 class MongoDB extends Base {
-    constructor(options) {
-        super(options['url']);
+  constructor(options = {}) {
+    super(options.url, options.connectionOptions || {});
 
-        this.schema = options.schema ? Schema(options.schema) : Schema('mzrdb');
-        this.seperator = options['seperator'];
-        this.message = options['message'];
+    this.schema = options.schema ? Schema(options.schema) : Schema('mzrdb');
+    this.seperator = options.seperator || options.separator || '.';
+    this.message = options.message || { errors: {} };
+  }
+
+  _err(key, fallback) {
+    return (this.message && this.message.errors && this.message.errors[key]) || fallback;
+  }
+
+  async set(key, data) {
+    if (!key) throw new TypeError(this._err('blankName', 'Key is required.'));
+    if (data === undefined) throw new TypeError(this._err('blankData', 'Data is required.'));
+
+    const parts = shared.splitSafeKey(key, this.seperator);
+    if (parts.length > 1) {
+      const rootKey = parts[0];
+      const subPath = parts.slice(1).join(this.seperator);
+      const existing = await this.schema.findOne({ key: rootKey });
+      const prev = existing && typeof existing.value === 'object' && existing.value !== null
+        ? { ...existing.value }
+        : {};
+
+      functions.set(subPath, data, prev, this.seperator);
+
+      await this.schema.findOneAndUpdate({ key: rootKey }, { value: prev }, { upsert: true });
+      return data;
+    };
+
+    await this.schema.findOneAndUpdate({ key }, { value: data }, { upsert: true });
+    return data;
+  }
+
+  async get(key) {
+    if (!key) throw new TypeError(this._err('blankName', 'Key is required.'));
+
+    const parts = shared.splitSafeKey(key, this.seperator);
+    if (parts.length > 1) {
+      const rootKey = parts[0];
+      const content = await this.schema.findOne({ key: rootKey });
+
+      if (!content) return undefined;
+      return shared.getNested(content.value, this.seperator, ...parts.slice(1));
+    };
+
+    const content = await this.schema.findOne({ key });
+    return content ? content.value : undefined;
+  }
+
+  async fetch(key) {
+    return this.get(key);
+  }
+
+  async type(key) {
+    if (!key) throw new TypeError(this._err('blankName', 'Key is required.'));
+    if (typeof key !== 'string') throw new Error(this._err('blankType', 'Key must be a string.'));
+
+    const data = await this.get(key);
+    if (data === null || data === undefined) return 'null';
+    if (Array.isArray(data)) return 'array';
+
+    return typeof data;
+  }
+
+  async has(key) {
+    if (!key) throw new TypeError(this._err('blankName', 'Key is required.'));
+
+    const value = await this.get(key);
+    return value !== undefined && value !== null;
+  }
+
+  async check(key) {
+    return this.has(key);
+  }
+
+  async ensure(key, defaultValue) {
+    if (!key) throw new TypeError(this._err('blankName', 'Key is required.'));
+    if (defaultValue === undefined) throw new TypeError(this._err('blankData', 'Default value is required.'));
+
+    const existing = await this.get(key);
+    if (existing !== undefined) return existing;
+
+    return this.set(key, defaultValue);
+  }
+
+  async update(key, updater) {
+    if (!key) throw new TypeError(this._err('blankName', 'Key is required.'));
+    if (typeof updater !== 'function') throw new TypeError('Updater must be a function.');
+
+    const current = await this.get(key);
+    const nextValue = updater(current);
+
+    if (nextValue === undefined) {
+      await this.delete(key);
+
+      return undefined;
+    };
+
+    return this.set(key, nextValue);
+  }
+
+  async setMany(entries) {
+    const normalized = Array.isArray(entries) ? entries : Object.entries(entries || {});
+    const results = {};
+
+    for (const [key, value] of normalized) {
+      results[key] = await this.set(key, value);
     }
 
-    async set(key, data) {
-        if (!key) throw new TypeError(this.message['errors']['blankName']);
-        if (!data) throw new TypeError(this.message['errors']['blankData']);
+    return results;
+  }
 
-        if (key.includes(this.seperator)) {
-            var content = await this.schema.findOne({
-                key: key.split(this.seperator).shift()
-            });
+  async getMany(keys) {
+    const result = {};
 
-            if (!content) {
-                var content = {};
-
-                functions.set(key.split(this.seperator).slice(1).join(this.seperator), data, content, this.seperator);
-                await this.schema.findOneAndUpdate({ key: key.split(this.seperator).shift() }, { value: content }, { upsert: true });
-
-                return data;
-            } else {
-                const prev = Object.assign({}, content.value);
-
-                functions.set(key.split(this.seperator).slice(1).join(this.seperator), data, prev, this.seperator);
-                await this.schema.findOneAndUpdate({ key: key.split(this.seperator).shift() }, { value: prev }, { upsert: true });
-
-                return data;
-            };
-        } else {
-            await this.schema.findOneAndUpdate({ key: key }, { value: data }, { upsert: true });
-
-            return data;
-        };
+    for (const key of keys) {
+      result[key] = await this.get(key);
     }
 
-    async get(key) {
-        if (!key) throw new TypeError(this.message['errors']['blankName']);
+    return result;
+  }
 
-        if (key.includes(this.seperator)) {
-            let content = await this.schema.findOne({
-                key: key.split(this.seperator).shift()
-            });
+  async deleteMany(keys) {
+    let count = 0;
 
-            if (!content) return undefined;
-
-            return $.get(content.value, key.split(this.seperator).slice(1).join(this.seperator));
-        } else {
-            let content = await this.schema.findOne({
-                key: key
-            });
-
-            if (!content) return undefined;
-
-            return content.value;
-        };
+    for (const key of keys) {
+      if (await this.delete(key)) count += 1;
     }
 
-    async fetch(key) {
-        return await this.get(key);
+    return count;
+  }
+
+  async delete(key) {
+    if (!key) throw new TypeError(this._err('blankName', 'Key is required.'));
+
+    const parts = shared.splitSafeKey(key, this.seperator);
+    if (parts.length > 1) {
+      const rootKey = parts[0];
+
+      const content = await this.get(rootKey);
+      if (!content || typeof content !== 'object') return false;
+
+      const newContent = { ...content };
+
+      const removed = functions.remove(newContent, parts.slice(1).join(this.seperator), this.seperator);
+      if (!removed) return false;
+
+      if (Object.keys(newContent).length === 0) await this.schema.findOneAndDelete({ key: rootKey });
+      else await this.set(rootKey, newContent);
+
+      return true;
+    };
+
+    const res = await this.schema.findOneAndDelete({ key });
+    return Boolean(res);
+  }
+
+  async del(key) {
+    return this.delete(key);
+  }
+
+  async add(key, value) {
+    if (!key) throw new TypeError(this._err('blankName', 'Key is required.'));
+    if (value === undefined || value === null || Number.isNaN(Number(value))) throw new TypeError(this._err('blankNumber', 'Value must be a number.'));
+
+    const num = Number(value);
+    const current = await this.get(key);
+    const base = typeof current === 'number' && !Number.isNaN(current) ? current : 0;
+
+    return this.set(key, base + num);
+  }
+
+  async subtract(key, value) {
+    if (!key) throw new TypeError(this._err('blankName', 'Key is required.'));
+    if (value === undefined || value === null) throw new TypeError(this._err('blankData', 'Value is required.'));
+    if (Number.isNaN(Number(value))) throw new TypeError(this._err('blankNumber', 'Value must be a number.'));
+
+    const current = await this.get(key);
+    if (current === undefined || current === null || Number.isNaN(Number(current))) {
+      await this.delete(key);
+
+      return 0;
+    };
+
+    const next = Number(current) - Number(value);
+    if (next <= 0) {
+      await this.delete(key);
+
+      return 0;
+    };
+
+    return this.set(key, next);
+  }
+
+  async sub(key, value) {
+    return this.subtract(key, value);
+  }
+
+  async push(key, data) {
+    if (!key) throw new TypeError(this._err('blankName', 'Key is required.'));
+    if (data === undefined) throw new TypeError(this._err('blankData', 'Data is required.'));
+
+    const current = await this.get(key);
+    const arr = Array.isArray(current) ? [...current] : [];
+
+    arr.push(data);
+    return this.set(key, arr);
+  }
+
+  async unpush(key, data) {
+    if (!key) throw new TypeError(this._err('blankName', 'Key is required.'));
+    if (data === undefined) throw new TypeError(this._err('blankData', 'Data is required.'));
+
+    const current = await this.get(key);
+    const arr = Array.isArray(current) ? current.filter((x) => x !== data) : [];
+
+    return this.set(key, arr);
+  }
+
+  async delByPriority(key, value) {
+    if (!key) throw new TypeError(this._err('blankData', 'Key is required.'));
+    if (value === undefined || Number.isNaN(Number(value))) throw new TypeError(this._err('blankNumber', 'Index must be a number.'));
+
+    const content = await this.get(key);
+    if (!Array.isArray(content) || content.length < 1) return false;
+
+    const targetIndex = Number(value) - 1;
+    const next = content.filter((_, idx) => idx !== targetIndex);
+
+    return this.set(key, next);
+  }
+
+  async setByPriority(key, data, value) {
+    if (!key) throw new TypeError(this._err('blankData', 'Key is required.'));
+    if (data === undefined) throw new TypeError(this._err('blankData', 'Data is required.'));
+    if (value === undefined || Number.isNaN(Number(value))) throw new TypeError(this._err('blankNumber', 'Index must be a number.'));
+
+    const content = await this.get(key);
+    if (!Array.isArray(content) || content.length < 1) return false;
+
+    const targetIndex = Number(value) - 1;
+    const next = content.map((item, idx) => (idx === targetIndex ? data : item));
+
+    return this.set(key, next);
+  }
+
+  async all(mode = 'all') {
+    const docs = await this.schema.find({});
+    if (!mode || mode === 'all') return docs;
+
+    const map = {};
+
+    for (const doc of docs) {
+      map[doc.key] = doc.value;
     }
 
-    async type(key) {
-        if (!key) throw new TypeError(this.message['errors']['blankName']);
-        if (typeof key != 'string') throw new Error(this.message['errors']['blankType']);
-        let data = await this.get(key);
-
-        if (data === null) return 'null';
-        else if (Array.isArray(data)) return 'array';
-
-        return data !== undefined ? typeof data : 'null';
-    }
-
-    async has(key) {
-        if (!key) throw new TypeError(this.message['errors']['blankName']);
-
-        return ((await this.get(key)) ? true : false);
-    }
-
-    async delete(key) {
-        if (!key) throw new TypeError(this.message['errors']['blankName']);
-
-        if (key.includes(this.seperator)) {
-            let content = await this.get(key.split(this.seperator).shift());
-            if (!content) return true;
-
-            const newContent = Object.assign({}, content);
-            functions.remove(newContent, key.split(this.seperator).slice(1).join(this.seperator), this.seperator);
-            this.set(key.split(this.seperator).shift(), newContent);
-
-            setTimeout(async () => {
-                var newData = await this.get(db.split(this.seperator).slice(0, db.split(this.seperator).length - 1).join(this.seperator));
-                if (typeof newData === 'object' && Object.keys(newData).length === 0) await this.delete(db.split(this.seperator).slice(0, db.split(this.seperator).length - 1).join(this.seperator))
-            }, 250);
-        } else {
-            await this.schema.findOneAndDelete({
-                key: key
-            });
-        };
-
-        return true;
-    }
-
-    async del(key) {
-        return await this.delete(key);
-    }
-
-    async add(key, value) {
-        if (!key) throw new TypeError(this.message['errors']['blankName']);
-        if (!value) throw new TypeError(this.message['errors']['blankNumber']);
-        if (isNaN(value)) throw new TypeError(this.message['errors']['blankNumber']);
-
-        let content = await this.get(key);
+    const normalized = String(mode).toLowerCase();
+    if (normalized === 'object') return Object.entries(map);
+    if (normalized === 'keys') return Object.keys(map);
+    if (normalized === 'values') return Object.values(map);
 
-        if (!content) {
-            await this.set(key, value);
-
-            return value;
-        } else {
-            await this.set(key, content + value)
-
-            return content + value;
-        };
-    }
+    return docs;
+  }
 
-    async subtract(key, value) {
-        if (!key) throw new TypeError(this.message['errors']['blankName']);
-        if (!value) throw new TypeError(this.message['errors']['blankData']);
-        if (isNaN(value)) throw new TypeError(this.message['errors']['blankNumber']);
+  async getAll() {
+    return this.all();
+  }
 
-        const content = await this.get(key);
-        let newNumber = content - value;
+  async fetchAll() {
+    return this.all();
+  }
 
-        if (!isNaN(content)) {
-            if (newNumber <= 0) {
-                await this.delete(key);
+  async deleteAll() {
+    await this.schema.deleteMany({});
 
-                return 0;
-            } else {
-                return await this.set(key, newNumber);
-            };
-        } else {
-            return 0;
-        };
-    }
+    return true;
+  }
 
-    async sub(key, value) {
-        return await this.subtract(key, value);
-    }
+  async clear() {
+    return this.deleteAll();
+  }
 
-    async push(key, data) {
-        if (!key) throw new TypeError(this.message['errors']['blankName']);
-        if (!data) throw new TypeError(this.message['errors']['blankData']);
+  async startsWith(prefix) {
+    if (!prefix || typeof prefix !== 'string') throw new TypeError('Key must be a non-empty string.');
 
-        var arr = [];
-        if (await this.get(key)) {
-            if (typeof (await this.get(key)) !== 'object') arr = [];
-            else arr = await this.get(key);
-        };
+    const docs = await this.schema.find({});
 
-        arr.push(data);
-        await this.set(key, arr);
+    return docs
+      .filter((d) => d.key.startsWith(prefix))
+      .map((d) => ({ key: d.key, data: d.value }));
+  }
 
-        return await this.get(key);
-    }
+  async endsWith(suffix) {
+    if (!suffix || typeof suffix !== 'string') throw new TypeError('Key must be a non-empty string.');
 
-    async unpush(key, data) {
-        if (!key) throw new TypeError(this.message['errors']['blankName']);
-        if (!data) throw new TypeError(this.message['errors']['blankData']);
+    const docs = await this.schema.find({});
 
-        var arr = [];
-        if (this.get(key)) arr = await this.get(key);
+    return docs
+      .filter((d) => d.key.endsWith(suffix))
+      .map((d) => ({ key: d.key, data: d.value }));
+  }
 
-        arr = arr.filter((x) => x !== data);
-        await this.set(key, arr);
+  async includes(substr) {
+    if (!substr || typeof substr !== 'string') throw new TypeError('Key must be a non-empty string.');
 
-        return await this.get(key);
-    }
+    const docs = await this.schema.find({});
 
-    async delByPriority(key, value) {
-        if (!key) throw new TypeError(this.message['errors']['blankData']);
-        if (!value) throw new TypeError(this.message['errors']['blankNumber']);
-        if (isNaN(value)) throw new TypeError(this.message['errors']['blankNumber']);
-        if (!(await this.get(key)) || (await this.get(key)).length < 1) return false;
+    return docs
+      .filter((d) => d.key.includes(substr))
+      .map((d) => ({ key: d.key, data: d.value }));
+  }
 
-        let content = await this.get(key);
-        let neww = [];
+  async backup(fileName = 'mongodb-backup') {
+    if (fileName.includes('.')) throw new TypeError('Please do not include dots or extensions such as .json.');
 
-        if (typeof content !== 'object') return false;
+    const docs = await this.schema.find({});
+    const convertedData = convertData(docs, this.seperator);
 
-        for (let a = 0; a < content.length; a++) {
-            if (a !== (value - 1)) neww.push(content[`${a}`]);
-        }
+    fs.writeFileSync(`${fileName}.json`, convertedData, 'utf8');
+    return fileName;
+  }
 
-        await this.set(key, neww);
-        return await this.get(key);
-    }
+  async loadBackup() {
+    throw new Error('LoadBackup feature is not applicable for Mongo database.');
+  }
 
-    async setByPriority(key, data, value) {
-        if (!key) throw new TypeError(this.message['errors']['blankData']);
-        if (!data) throw new TypeError(this.message['errors']['blankData']);
-        if (!value) throw new TypeError(this.message['errors']['blankNumber']);
-        if (isNaN(value)) throw new TypeError(this.message['errors']['blankNumber']);
-        if (!(await this.get(key)) || (await this.get(key)).length < 1) return false;
+  async setReadable() {
+    throw new Error('SetReadable feature is not applicable for Mongo database.');
+  }
 
-        let content = await this.get(key);
-        let neww = [];
+  async setNoBlankData() {
+    throw new Error('setNoBlankData feature is not applicable for Mongo database.');
+  }
 
-        if (typeof content !== 'object') return false;
+  async destroy() {
+    await this.clear();
 
-        for (let a = 0; a < content.length; a++) {
-            let val = content[`${a}`];
+    return true;
+  }
 
-            if (a === (value - 1)) neww.push(data);
-            else neww.push(val);
-        }
+  async ping() {
+    const getStart = Date.now();
 
-        await this.set(key, neww);
-        return await this.get(key);
-    }
+    await this.get('mzrdb_ping');
+    const readPing = Date.now() - getStart;
 
-    async all() {
-        let content = await this.schema.find({});
+    const setStart = Date.now();
 
-        return content;
-    }
+    await this.set('mzrdb_ping', 'ping');
+    const writePing = Date.now() - setStart;
 
-    async getAll() {
-        return await this.all();
-    }
+    await this.delete('mzrdb_ping');
+    const average = (readPing + writePing) / 2;
 
-    async fetchAll() {
-        return await this.all();
-    }
+    return { read: `${readPing}ms`, write: `${writePing}ms`, average: `${average}ms` };
+  }
 
-    async deleteAll() {
-        await this.schema.deleteMany();
-
-        return true;
-    }
-
-    async clear() {
-        return await this.deleteAll();
-    }
-
-    async backup(fileName = 'mongodb-backup') {
-        if (fileName.includes(this.seperator)) throw new TypeError('Please do not include the dot symbol in the name or extensions such as .json etc.');
-
-        const fs = require('fs');
-        return await this.all().then(async (data) => {
-            const convertedData = await convertData(data);
-
-            if (fileName) {
-                fs.writeFileSync(`${fileName}.json`, convertedData);
-
-                return `${fileName}`;
-            };
-
-            return true;
-        }).catch((e) => e);
-    }
-
-    async startsWith() {
-        throw new Error('StartsWith feature is not applicable for Mongo database.');
-    }
-
-    async endsWith() {
-        throw new Error('EndsWith feature is not applicable for Mongo database.');
-    }
-
-    async includes() {
-        throw new Error('Includes feature is not applicable for Mongo database.');
-    }
-
-    async loadBackup() {
-        throw new Error('LoadBackup feature is not applicable for Mongo database.');
-    }
-
-    async setReadable() {
-        throw new Error('SetReadable feature is not applicable for Mongo database.');
-    }
-
-    async setNoBlankData() {
-        throw new Error('setNoBlankData feature is not applicable for Mongo database.');
-    }
-
-    async destroy() {
-        await this.clear();
-
-        return true;
-    }
-
-    async ping() {
-        const getStart = Date.now();
-        await this.get('mzrdb_ping');
-        const readPing = Date.now() - getStart;
-
-        const setStart = Date.now();
-        await this.set('mzrdb_ping', 'ping');
-        const writePing = Date.now() - setStart;
-
-        const average = (readPing + writePing) / 2;
-        await this.delete('mzrdb_ping');
-
-        return { read: `${readPing}ms`, write: `${writePing}ms`, average: `${average}ms` };
-    }
-
-    async export(fileName = 'mongodb') {
-        if (fileName.includes(this.seperator)) throw new TypeError('Please do not include the dot symbol in the name or extensions such as .json etc.');
-
-        const fs = require('fs');
-        return await this.all().then(async (data) => {
-            const convertedData = await convertData(data);
-
-            if (fileName) {
-                fs.writeFileSync(`${fileName}.json`, convertedData);
-
-                return true;
-            };
-
-            return true
-        }).catch((e) => e);
-    }
-
-    async uptime() {
-        if (!this.readyMongo) return 0;
-
-        return Date.now() - this.readyMongo.getTime();
-    }
-
-    async connection() {
-        this._state();
-        return true;
-    }
-
-    async disconnect() {
-        return this._destroyDatabase();
-    }
-
-    async length(key = 'all') {
-        return new Promise((resolve, reject) => {
-            (async () => {
-                try {
-                    const all = await this.all() || [];
-                    const length = all.length || 0;
-
-                    resolve(length);
-                } catch (error) {
-                    if (error.errno == -4058) reject("mzrdb module is not installed! You can type 'npm i mzrdb@latest' to install it.")
-                    else reject('An error occurred! Here is the error that occurred: ' + error.message);
-                }
-            })();
-        });
-    }
-
-    async find(key, query) {
-        if (typeof key !== 'string' || key.trim() === '') {
-            throw new TypeError(this.message['errors']['nonEmptyString']);
-        };
-
-        if (typeof query !== 'object' || query === null) {
-            throw new TypeError(this.message['errors']['queryMustObjects']);
-        };
-
-        const data = await this.get(key) || [];
-        if (!Array.isArray(data)) throw new Error(this.message['errors']['dataMustArray']);
-
-        return data.filter(doc => Object.keys(query).every(queryKey => queryKey in doc && doc[queryKey] === query[queryKey])) || [];
-    }
-
-    async findAndUpdate(key, query, update) {
-        if (typeof key !== 'string' || key.trim() === '') {
-            throw new TypeError(this.message['errors']['nonEmptyString']);
-        };
-
-        if (typeof query !== 'object' || query === null) {
-            throw new TypeError(this.message['errors']['queryMustObjects']);
-        };
-
-        if (typeof update !== 'object' || update === null) {
-            throw new TypeError(this.message['errors']['updateMustObjects']);
-        };
-
-        const data = await this.get(key) || [];
-        if (!Array.isArray(data)) throw new Error(this.message['errors']['dataMustArray']);
-
-        const updatedDocs = data.map(doc => {
-            const matches = Object.keys(query).every(queryKey => queryKey in doc && doc[queryKey] === query[queryKey]);
-            if (matches) {
-                const oldDoc = { ...doc };
-                const newDoc = { ...oldDoc, ...update };
-
-                return { old: oldDoc, new: newDoc };
-            };
-
-            return null;
-        }).filter(doc => doc !== null);
-
-        if (updatedDocs.length > 0) {
-            this.set(key, data.map(doc => {
-                const matchingUpdate = updatedDocs.find(updatedDoc =>
-                    Object.keys(query).every(queryKey => queryKey in doc && doc[queryKey] === query[queryKey])
-                );
-
-                return matchingUpdate ? matchingUpdate.new : doc;
-            }));
-        };
-
-        return updatedDocs;
-    }
-
-    async findAndDelete(key, query) {
-        if (typeof key !== 'string' || key.trim() === '') {
-            throw new TypeError(this.message['errors']['nonEmptyString']);
-        };
-
-        if (typeof query !== 'object' || query === null) {
-            throw new TypeError(this.message['errors']['queryMustObjects']);
-        };
-
-        const data = await this.get(key) || [];
-        if (!Array.isArray(data)) throw new Error(this.message['errors']['dataMustArray']);
-
-        const deletedDocs = data.filter(doc =>
-            Object.keys(query).every(queryKey => queryKey in doc && doc[queryKey] === query[queryKey])
-        );
-
-        const updatedData = data.filter(doc => !deletedDocs.includes(doc));
-
-        this.set(key, updatedData);
-
-        return deletedDocs;
-    }
-
-    async findOneAndUpdate(key, query, update) {
-        if (typeof key !== 'string' || key.trim() === '') {
-            throw new TypeError(this.message['errors']['nonEmptyString']);
-        };
-
-        if (typeof query !== 'object' || query === null) {
-            throw new TypeError(this.message['errors']['queryMustObjects']);
-        };
-
-        if (typeof update !== 'object' || update === null) {
-            throw new TypeError(this.message['errors']['updateMustObjects']);
-        };
-
-        const data = await this.get(key) || [];
-        if (!Array.isArray(data)) throw new Error(this.message['errors']['dataMustArray']);
-
-        let oldDoc = null;
-        let newDoc = null;
-
-        const updatedData = data.map(doc => {
-            const matches = Object.keys(query).every(queryKey => queryKey in doc && doc[queryKey] === query[queryKey]);
-
-            if (matches) {
-                oldDoc = { ...doc };
-                newDoc = { ...doc, ...update };
-
-                return newDoc;
-            };
-
-            return doc;
-        });
-
-        if (oldDoc && newDoc) {
-            this.set(key, updatedData);
-            return { old: oldDoc, new: newDoc };
-        } else {
-            throw new Error(this.message['errors']['noDocMatchedQuery']);
-        };
-    }
-
-    async findOneAndDelete(key, query) {
-        if (typeof key !== 'string' || key.trim() === '') {
-            throw new TypeError(this.message['errors']['nonEmptyString']);
-        };
-
-        if (typeof query !== 'object' || query === null) {
-            throw new TypeError(this.message['errors']['queryMustObjects']);
-        };
-
-        const data = await this.get(key) || [];
-        if (!Array.isArray(data)) throw new Error(this.message['errors']['dataMustArray']);
-
-        let deletedDoc = null;
-
-        const updatedData = data.filter(doc => {
-            const matches = Object.keys(query).every(queryKey => queryKey in doc && doc[queryKey] === query[queryKey]);
-            if (matches) {
-                deletedDoc = { ...doc };
-
-                return false;
-            };
-
-            return true;
-        });
-
-        if (deletedDoc) {
-            this.set(key, updatedData);
-            return deletedDoc;
-        } else {
-            throw new Error(this.message['errors']['noDocMatchedQuery']);
-        };
-    }
-
-    async findOne(key, query) {
-        if (typeof key !== 'string' || key.trim() === '') {
-            throw new TypeError(this.message['errors']['nonEmptyString']);
-        };
-
-        if (typeof query !== 'object' || query === null) {
-            throw new TypeError(this.message['errors']['queryMustObjects']);
-        };
-
-        const data = await this.get(key) || [];
-        if (!Array.isArray(data)) throw new Error(this.message['errors']['dataMustArray']);
-
-        return data.find(doc => Object.keys(query).every(queryKey => queryKey in doc && doc[queryKey] === query[queryKey])) || null;
-    }
+  async export(fileName = 'mongodb') {
+    if (fileName.includes('.')) throw new TypeError('Please do not include dots or extensions such as .json.');
+
+    const docs = await this.schema.find({});
+    const convertedData = convertData(docs, this.seperator);
+
+    fs.writeFileSync(`${fileName}.json`, convertedData, 'utf8');
+    return true;
+  }
+
+  async exports(fileName = 'mongodb') {
+    return this.export(fileName);
+  }
+
+  async uptime() {
+    if (!this.readyMongo) return 0;
+
+    return Date.now() - this.readyMongo.getTime();
+  }
+
+  async connection() {
+    return this._state;
+  }
+
+  async connecetion() {
+    return this.connection();
+  }
+
+  async disconnect() {
+    return this._destroyDatabase();
+  }
+
+  async length() {
+    const all = (await this.all()) || [];
+
+    return all.length || 0;
+  }
+
+  async find(key, query, options) {
+    return shared.findDocs(await this.get(key), key, query, this.message.errors || {}, options);
+  }
+
+  async findOne(key, query) {
+    return shared.findOneDoc(await this.get(key), key, query, this.message.errors || {});
+  }
+
+  async findAndUpdate(key, query, update) {
+    const { updatedDocs, nextList } = shared.computeFindAndUpdate(
+      await this.get(key),
+      key,
+      query,
+      update,
+      this.message.errors || {}
+    );
+
+    if (updatedDocs.length > 0) await this.set(key, nextList);
+    return updatedDocs;
+  }
+
+  async findAndDelete(key, query) {
+    const { deletedDocs, nextList } = shared.computeFindAndDelete(
+      await this.get(key),
+      key,
+      query,
+      this.message.errors || {}
+    );
+
+    await this.set(key, nextList);
+    return deletedDocs;
+  }
+
+  async findOneAndUpdate(key, query, update) {
+    const { result, nextList } = shared.computeFindOneAndUpdate(
+      await this.get(key),
+      key,
+      query,
+      update,
+      this.message.errors || {}
+    );
+
+    await this.set(key, nextList);
+    return result;
+  }
+
+  async findOneAndDelete(key, query) {
+    const { deletedDoc, nextList } = shared.computeFindOneAndDelete(
+      await this.get(key),
+      key,
+      query,
+      this.message.errors || {}
+    );
+
+    await this.set(key, nextList);
+    return deletedDoc;
+  }
 }
 
-async function convertData(data) {
-    try {
-        const outputData = {};
+function convertData(data, separator = '.') {
+  const outputData = {};
 
-        data.forEach((item) => {
-            const key = item.key;
-            const value = item.value;
+  data.forEach((item) => {
+    shared.setNested(item.key, item.value, outputData, separator);
+  });
 
-            const nestedKeys = key.split('-');
-            let currentObject = outputData;
-
-            nestedKeys.forEach((nestedKey, index) => {
-                if (!currentObject[nestedKey]) {
-                    if (index === nestedKeys.length - 1) currentObject[nestedKey] = value;
-                    else currentObject[nestedKey] = {};
-                };
-
-                currentObject = currentObject[nestedKey];
-            });
-        });
-
-        return JSON.stringify(outputData);
-    } catch (error) {
-        throw new Error('Error converting data: ' + error.message);
-    }
+  return JSON.stringify(outputData);
 }
 
 module.exports = MongoDB;

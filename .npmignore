@@ -1,0 +1,11 @@
+mzrdb-test/
+tmp/
+docs/
+test/
+benchmarks/
+.github/
+tsconfig.json
+CONTRIBUTING.md
+CODE_OF_CONDUCT.md
+context7.json
+.gitignore

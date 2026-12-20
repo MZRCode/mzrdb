@@ -1,0 +1,14 @@
+{
+    "errors": {
+        "blankName": "[mzrdb] Por favor informe o nome da chave. Precisa de ajuda? Entre no nosso Discord: https://discord.gg/ktVdQYrtXF",
+        "blankData": "[mzrdb] Por favor informe os dados para salvar. Precisa de ajuda? Entre no nosso Discord: https://discord.gg/ktVdQYrtXF",
+        "blankNumber": "[mzrdb] Por favor informe um número válido. Precisa de ajuda? Entre no nosso Discord: https://discord.gg/ktVdQYrtXF",
+        "oldVersion": "[mzrdb] Você está usando uma versão desatualizada do mzrdb. Execute 'npm i mzrdb@latest' para atualizar. Discord: https://discord.gg/ktVdQYrtXF",
+        "blankType": "[mzrdb] O valor precisa ser uma String. Precisa de ajuda? Entre no nosso Discord: https://discord.gg/ktVdQYrtXF",
+        "nonEmptyString": "[mzrdb] A chave deve ser uma string não vazia. Precisa de ajuda? Entre no nosso Discord: https://discord.gg/ktVdQYrtXF",
+        "queryMustObjects": "[mzrdb] A consulta (query) deve ser um objeto ou função. Precisa de ajuda? Entre no nosso Discord: https://discord.gg/ktVdQYrtXF",
+        "updateMustObjects": "[mzrdb] A atualização deve ser um objeto ou função. Precisa de ajuda? Entre no nosso Discord: https://discord.gg/ktVdQYrtXF",
+        "dataMustArray": "[mzrdb] Os dados precisam ser um array. Precisa de ajuda? Entre no nosso Discord: https://discord.gg/ktVdQYrtXF",
+        "noDocMatchedQuery": "[mzrdb] Nenhum documento correspondeu à consulta. Precisa de ajuda? Entre no nosso Discord: https://discord.gg/ktVdQYrtXF"
+    }
+}
