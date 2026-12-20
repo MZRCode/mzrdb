@@ -9,7 +9,8 @@
 - Key capabilities: dot-notation nested paths, table-split atomic writes, non-Latin filename normalization, TTL expiration, AES-256-GCM encryption, query operators (`$gt`, `$lt`, `$in`, `$regex`, callback, `sort`, `limit`, `skip`), custom adapters (`BaseAdapter`), CLI & stdio MCP server (`npx mzrdb mcp`).
 
 ## Docs & Links
-- [Main Documentation](https://github.com/mzrcode/mzrdb#readme)
+- [Documentation Website](https://mzrdb.js.org)
+- [GitHub Repository](https://github.com/mzrcode/mzrdb#readme)
 - [Full LLM Reference](/llms-full.txt)
 - [Benchmarks](/BENCHMARKS.md)
 - [TypeScript Definitions](/typings/index.d.ts)

@@ -48,7 +48,7 @@
     "type": "git",
     "url": "git+https://github.com/mzrcode/mzrdb.git"
   },
-  "homepage": "https://github.com/mzrcode/mzrdb#readme",
+  "homepage": "https://mzrdb.js.org",
   "bugs": {
     "url": "https://github.com/mzrcode/mzrdb/issues"
   },

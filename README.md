@@ -15,6 +15,12 @@ Store data in single-file JSON, table-split Multi-file JSON (`multifile-jsondb`)
 </p>
 
 <p>
+  <a href="https://mzrdb.js.org"><strong>Documentation (mzrdb.js.org)</strong></a> ·
+  <a href="https://github.com/mzrcode/mzrdb/blob/main/BENCHMARKS.md"><strong>Benchmarks</strong></a> ·
+  <a href="https://mzrdb.js.org/llms.txt"><strong>llms.txt</strong></a>
+</p>
+
+<p>
   <a href="https://www.buymeacoffee.com/mzrdev"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" width="120" height="30" alt="Buy Me A Coffee" /></a>
 </p>
 
