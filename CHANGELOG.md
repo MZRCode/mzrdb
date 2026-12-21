@@ -1,6 +1,14 @@
 # Changelog
 All notable changes to **mzrdb** are documented in this file.
 
+## [2.1.1] - 2026-12-21
+
+### Fixed
+- **`firebasedb` compatibility with `firebase-admin` v13 & RTDB Emulator:** Added modular SDK support (`getApps()`, `cert()`, `applicationDefault()`, `firebase-admin/database` `getDatabase(app)`) alongside legacy compat `app.database()`, and skipped Application Default Credentials when `FIREBASE_DATABASE_EMULATOR_HOST` is set.
+
+### Added
+- **11-Adapter Benchmark Runner & Measured Results:** Added `mysqldb` (`--mysql-url` / `MYSQL_URL`) and `firebasedb` (`--firebase-url` / `--firebase-service-account` / `FIREBASE_DATABASE_EMULATOR_HOST`) to `benchmarks/run.js`, and recorded measured MySQL (Docker) and Firebase (RTDB Emulator) results in `BENCHMARKS.md`, `README.md`, and EN/TR docs.
+
 ## [2.1.0] - 2026-12-21
 
 ### Added

@@ -50,7 +50,7 @@ const db = new MZRdb({
 Returns the installed `mzrdb` package version from `package.json`.
 
 ```js
-console.log(db.version); // '2.1.0'
+console.log(db.version); // '2.1.1'
 ```
 
 ### `.size` <Badge type="info" text="readonly string" /> {#size}

@@ -50,7 +50,7 @@ const db = new MZRdb({
 Kurulu `mzrdb` paketinin sürüm numarasını döndürür.
 
 ```js
-console.log(db.version); // '2.1.0'
+console.log(db.version); // '2.1.1'
 ```
 
 ### `.size` <Badge type="info" text="readonly string" /> {#size}

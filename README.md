@@ -265,7 +265,7 @@ db.loadBackup('./mzrdb-backup');
 db.length('object'); // Key/table count
 db.ping; // { read: "0ms", write: "1ms", average: "0.5ms" }
 db.size; // "1.24 Kb"
-db.version; // "2.1.0"
+db.version; // "2.1.1"
 ```
 
 ### MongoDB Adapter (`async/await`)

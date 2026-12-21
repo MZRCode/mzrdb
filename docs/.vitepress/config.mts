@@ -14,7 +14,7 @@ const softwareJsonLd = JSON.stringify({
   programmingLanguage: ['JavaScript', 'TypeScript'],
   runtimePlatform: 'Node.js >= 18',
   license: 'https://opensource.org/licenses/MIT',
-  softwareVersion: '2.1.0',
+  softwareVersion: '2.1.1',
   author: {
     '@type': 'Person',
     name: 'mzrdev',
