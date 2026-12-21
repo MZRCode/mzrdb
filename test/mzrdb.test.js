@@ -8,7 +8,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 
 const mzrdb = require('../file/index');
-const { MzrDB, createDatabase, registerAdapter, BaseAdapter } = mzrdb;
+const { MZRdb, createDatabase, registerAdapter, BaseAdapter } = mzrdb;
 
 function makeTempDir(prefix = 'mzrdb-unit-') {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -21,7 +21,6 @@ function cleanupDir(dir) {
 function hasSqliteDriver() {
   try {
     const builtin = require('node:sqlite');
-
     if (builtin && typeof builtin.DatabaseSync === 'function') return true;
   } catch { }
 
@@ -209,7 +208,7 @@ test('MemoryDB, TTL persist, ensure, update, events, and isolated instances', as
   const dir = makeTempDir();
 
   try {
-    const mem = new MzrDB({ adapter: 'memorydb', showSupportLink: false });
+    const mem = new MZRdb({ adapter: 'memorydb', showSupportLink: false });
     const events = [];
 
     mem.on('set', (e) => events.push(['set', e.key]));
@@ -366,11 +365,12 @@ test('ESM entrypoint imports work cleanly', async () => {
   const mod = await import(esmUrl);
 
   assert.equal(typeof mod.default.set, 'function');
-  assert.equal(typeof mod.MzrDB, 'function');
+  assert.equal(typeof mod.MZRdb, 'function');
   assert.equal(typeof mod.createDatabase, 'function');
 
   const esmDb = mod.createDatabase({ adapter: 'memorydb' });
   esmDb.set('esm.ok', true);
+
   assert.equal(esmDb.get('esm.ok'), true);
 });
 
@@ -400,4 +400,208 @@ test('Legacy singleton require("mzrdb") API remains backwards compatible', () =>
 
     cleanupDir(dir);
   }
+});
+
+test('Transactions commit and rollback cleanly on local and SQLite adapters', () => {
+  const dir = makeTempDir();
+
+  try {
+    const jsonDb = createDatabase({ adapter: 'jsondb', folder: dir, file: 'txjson' });
+    jsonDb.set('alice', 100);
+    jsonDb.set('bob', 50);
+
+    jsonDb.transaction((tx) => {
+      tx.subtract('alice', 30);
+      tx.add('bob', 30);
+    });
+
+    assert.equal(jsonDb.get('alice'), 70);
+    assert.equal(jsonDb.get('bob'), 80);
+
+    assert.throws(() => {
+      jsonDb.transaction((tx) => {
+        tx.subtract('alice', 70);
+
+        throw new Error('Abort transfer');
+      });
+    }, /Abort transfer/);
+
+    assert.equal(jsonDb.get('alice'), 70);
+    assert.equal(jsonDb.get('bob'), 80);
+    jsonDb.close();
+
+    if (hasSqliteDriver()) {
+      const sqDb = createDatabase({ adapter: 'sqlitedb', folder: dir, file: 'txsq' });
+
+      sqDb.set('alice', 200);
+      sqDb.transaction((tx) => {
+        tx.subtract('alice', 50);
+        tx.set('bob', 50);
+      });
+
+      assert.equal(sqDb.get('alice'), 150);
+      assert.equal(sqDb.get('bob'), 50);
+
+      assert.throws(() => {
+        sqDb.transaction((tx) => {
+          tx.set('alice', 0);
+
+          throw new Error('Rollback SQLite');
+        });
+      }, /Rollback SQLite/);
+
+      assert.equal(sqDb.get('alice'), 150);
+      sqDb.close();
+    };
+  } finally {
+    cleanupDir(dir);
+  }
+});
+
+test('RedisDB adapter works end-to-end with mock Redis client', async () => {
+  const store = new Map();
+  const ttls = new Map();
+
+  const mockRedis = {
+    async set(k, v, mode, px) {
+      store.set(k, v);
+
+      if (mode === 'PX' && typeof px === 'number') ttls.set(k, px);
+      else ttls.delete(k);
+
+      return 'OK';
+    },
+    async get(k) { return store.has(k) ? store.get(k) : null; },
+    async del(...keys) {
+      let n = 0;
+
+      for (const k of keys) {
+        if (store.delete(k)) n += 1;
+
+        ttls.delete(k);
+      }
+
+      return n;
+    },
+    async keys(pattern) {
+      const prefix = pattern.replace(/\*$/, '');
+
+      return [...store.keys()].filter((k) => k.startsWith(prefix));
+    },
+    async pttl(k) { return ttls.has(k) ? ttls.get(k) : -1; },
+    async persist(k) { return ttls.delete(k) ? 1 : 0; },
+    async ping() { return 'PONG'; },
+  };
+
+  const db = createDatabase({ adapter: 'redisdb', client: mockRedis, prefix: 'app:' });
+  await db.set('user.1.name', 'Kaan');
+  await db.add('user.1.coins', 100);
+  await db.set('cooldown.1', true, { ttl: 5000 });
+
+  assert.equal(await db.get('user.1.name'), 'Kaan');
+  assert.equal(await db.get('user.1.coins'), 100);
+  assert.equal(await db.ttl('cooldown.1'), 5000);
+  assert.equal(await db.persist('cooldown.1'), true);
+  assert.equal(await db.ttl('cooldown.1'), null);
+  assert.equal((await db.startsWith('user')).length, 1);
+  assert.equal(await db.delete('user.1.name'), true);
+  assert.equal(await db.get('user.1.name'), undefined);
+});
+
+test('PostgresDB adapter works end-to-end with mock Pool and SQL transactions', async () => {
+  const table = new Map();
+  let snapshot = null;
+
+  const runner = {
+    async query(sql, params = []) {
+      const norm = sql.trim().replace(/\s+/g, ' ');
+
+      if (norm.startsWith('CREATE TABLE') || norm === 'SELECT 1') return { rows: [], rowCount: 0 };
+      if (norm === 'BEGIN') { snapshot = new Map(table); return { rows: [], rowCount: 0 }; }
+      if (norm === 'COMMIT') { snapshot = null; return { rows: [], rowCount: 0 }; }
+      if (norm === 'ROLLBACK') { if (snapshot) { table.clear(); for (const [k, v] of snapshot) table.set(k, v); } snapshot = null; return { rows: [], rowCount: 0 }; }
+      if (norm.startsWith('INSERT INTO')) {
+        table.set(params[0], { key: params[0], value: params[1], expires_at: params[2] });
+
+        return { rows: [], rowCount: 1 };
+      };
+
+      if (norm.startsWith('SELECT value, expires_at')) {
+        const row = table.get(params[0]);
+
+        return { rows: row ? [row] : [], rowCount: row ? 1 : 0 };
+      };
+
+      if (norm.startsWith('SELECT expires_at')) {
+        const row = table.get(params[0]);
+
+        return { rows: row ? [{ expires_at: row.expires_at }] : [], rowCount: row ? 1 : 0 };
+      };
+
+      if (norm.startsWith('SELECT key, value')) return { rows: [...table.values()], rowCount: table.size };
+      if (norm.startsWith('UPDATE')) {
+        const row = table.get(params[0]);
+        if (row && row.expires_at !== null) {
+          row.expires_at = null;
+
+          return { rows: [], rowCount: 1 };
+        };
+
+        return { rows: [], rowCount: 0 };
+      };
+
+      if (norm.startsWith('DELETE FROM') && norm.includes('WHERE key = $1')) {
+        const deleted = table.delete(params[0]);
+
+        return { rows: [], rowCount: deleted ? 1 : 0 };
+      };
+
+      if (norm.startsWith('DELETE FROM') && norm.includes('expires_at <=')) {
+        let count = 0;
+
+        for (const [k, v] of table.entries()) {
+          if (v.expires_at !== null && v.expires_at <= params[0]) {
+            table.delete(k);
+
+            count += 1;
+          };
+        }
+
+        return { rows: [], rowCount: count };
+      };
+
+      if (norm.startsWith('DELETE FROM')) {
+        const n = table.size;
+
+        table.clear();
+        return { rows: [], rowCount: n };
+      };
+
+      throw new Error(`Unexpected mock SQL: ${norm}`);
+    },
+    release() { },
+  };
+
+  const mockPool = {
+    query: runner.query,
+    async connect() { return runner; },
+  };
+
+  const db = createDatabase({ adapter: 'postgresdb', pool: mockPool, tableName: 'kv_test' });
+  await db.set('guild.1.prefix', '!');
+  await db.set('temp', 'val', { ttl: 2000 });
+
+  assert.equal(await db.get('guild.1.prefix'), '!');
+  assert.ok((await db.ttl('temp')) > 0);
+  assert.equal(await db.persist('temp'), true);
+
+  await assert.rejects(async () => {
+    await db.transaction(async (tx) => {
+      await tx.set('guild.1.prefix', '?');
+
+      throw new Error('PG rollback');
+    });
+  }, /PG rollback/);
+
+  assert.equal(await db.get('guild.1.prefix'), '!');
 });

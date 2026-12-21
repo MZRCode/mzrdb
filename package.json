@@ -1,6 +1,6 @@
 {
   "name": "mzrdb",
-  "version": "1.8.1",
+  "version": "1.9.0",
   "description": "Lightweight, multi-adapter Node.js & TypeScript database module supporting single-file JSON, table-split MultiFile JSON, SQLite, BSON, YAML, Memory, and MongoDB with a single unified interface.",
   "main": "./file/index.js",
   "module": "./file/index.mjs",
@@ -53,6 +53,7 @@
     "url": "https://github.com/mzrcode/mzrdb/issues"
   },
   "keywords": [
+    "mzr",
     "mzrdb",
     "database",
     "nodejs database",
@@ -77,12 +78,19 @@
     "flat-file database",
     "atomic write",
     "ttl",
-    "mcp"
+    "mcp",
+    "redis",
+    "postgres",
+    "postgresql",
+    "transaction"
   ],
   "peerDependencies": {
     "better-sqlite3": ">=9.0.0",
     "bson": ">=6.0.0",
+    "ioredis": ">=5.0.0",
     "mongoose": ">=7.0.0",
+    "pg": ">=8.0.0",
+    "redis": ">=4.0.0",
     "yaml": ">=2.0.0"
   },
   "peerDependenciesMeta": {
@@ -92,7 +100,16 @@
     "bson": {
       "optional": true
     },
+    "ioredis": {
+      "optional": true
+    },
     "mongoose": {
+      "optional": true
+    },
+    "pg": {
+      "optional": true
+    },
+    "redis": {
       "optional": true
     },
     "yaml": {

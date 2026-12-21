@@ -133,6 +133,57 @@ class SQLiteDB extends BaseAdapter {
     `);
 
     this.ttlStore = options.ttlStore || new SqliteTtlStore(this.db);
+    this._txDepth = 0;
+  }
+
+  transaction(fn) {
+    if (typeof fn !== 'function') throw new TypeError('Transaction callback must be a function.');
+
+    const depth = this._txDepth;
+    const savepoint = `mzrdb_sp_${depth}`;
+
+    this._txDepth += 1;
+    this.db.exec(depth === 0 ? 'BEGIN' : `SAVEPOINT ${savepoint}`);
+
+    const commit = () => {
+      this.db.exec(depth === 0 ? 'COMMIT' : `RELEASE SAVEPOINT ${savepoint}`);
+      this._txDepth = depth;
+    };
+
+    const rollback = () => {
+      try {
+        this.db.exec(depth === 0 ? 'ROLLBACK' : `ROLLBACK TO SAVEPOINT ${savepoint}`);
+      } finally {
+        this._txDepth = depth;
+      }
+    };
+
+    try {
+      const result = fn(this);
+
+      if (result && typeof result.then === 'function') {
+        return result.then(
+          (resolved) => {
+            commit();
+
+            return resolved;
+          },
+          (err) => {
+            rollback();
+
+            throw err;
+          }
+        );
+      };
+
+      commit();
+
+      return result;
+    } catch (err) {
+      rollback();
+
+      throw err;
+    }
   }
 
   _serialize(value) {

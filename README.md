@@ -1,6 +1,14 @@
 <div align="center">
 
-# mzrdb
+<p>
+  <a href="https://mzrdb.js.org">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/mzrcode/mzrdb/main/assets/wordmark-dark.png">
+      <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/mzrcode/mzrdb/main/assets/wordmark.png">
+      <img alt="mzrdb" src="https://raw.githubusercontent.com/mzrcode/mzrdb/main/assets/wordmark.png" width="374" height="105">
+    </picture>
+  </a>
+</p>
 
 **Lightweight, multi-adapter Node.js & TypeScript database module.**
 
@@ -36,10 +44,10 @@ Store data in single-file JSON, table-split Multi-file JSON (`multifile-jsondb`)
 - [Adapters Comparison](#adapters-comparison)
 - [mzrdb vs Alternatives](#mzrdb-vs-alternatives)
 - [Verified Benchmarks](#verified-benchmarks)
-- [Key Features in v1.8](#key-features-in-v18)
+- [Key Features in v1.9](#key-features-in-v19)
 - [Core API Examples](#core-api-examples)
 - [Multi-File Table Splitting & Migration](#multi-file-table-splitting--migration)
-- [CLI & MCP Server for AI Agents](#cli--mcp-server-for-ai-agents)
+- [CLI, Studio UI & MCP Server](#cli-studio-ui--mcp-server)
 - [Frequently Asked Questions (FAQ)](#frequently-asked-questions-faq)
 - [Contributing & Support](#contributing--support)
 
@@ -54,6 +62,8 @@ Optional peer dependencies (install only what you use):
 
 ```bash
 npm install mongoose       # Only for 'mongodb' adapter
+npm install ioredis        # Only for 'redisdb' adapter (or 'redis')
+npm install pg             # Only for 'postgresdb' adapter
 npm install bson           # Only for 'bsondb' adapter
 npm install yaml           # Only for 'yamldb' adapter
 npm install better-sqlite3 # Only for 'sqlitedb' on Node.js < 22.5 (built-in on Node 22.5+)
@@ -81,7 +91,7 @@ const { createDatabase } = require('mzrdb');
 
 const usersDb = createDatabase({
   adapter: 'multifile-jsondb',
-  folder: './data',
+  folder: './mzrdb',
   readable: true,
 });
 
@@ -104,7 +114,7 @@ interface UserProfile {
 
 const db = createDatabase({
   adapter: 'sqlitedb',
-  folder: './data',
+  folder: './mzrdb',
   file: 'app',
   encryptionKey: process.env.DB_SECRET, // Optional AES-256-GCM encryption
 });
@@ -125,14 +135,16 @@ const user = db.get<UserProfile>('users.123');
 | **`bsondb`** | Single `.bson` binary | `bson` | Sync | Yes | Compact binary local storage |
 | **`yamldb`** | Single `.yaml` file | `yaml` | Sync | Yes | Human-editable config & settings storage |
 | **`mongodb`** | MongoDB via Mongoose | `mongoose` | Async (`await`) | Query parity | Multi-server / distributed production workloads |
-| **Custom** | User-defined (`BaseAdapter`) | Optional | Sync / Async | Customizable | Redis, Postgres, Cloudflare KV, custom backends |
+| **`redisdb`** | Redis keyspace | `ioredis` / `redis` | Async (`await`) | Native `PX` TTL + encryption | Distributed cache, sessions, rate limiting |
+| **`postgresdb`** | PostgreSQL table | `pg` | Async (`await`) | Native SQL `transaction()` + TTL | Relational / cloud SQL persistence |
+| **Custom** | User-defined (`BaseAdapter`) | Optional | Sync / Async | Customizable | Cloudflare KV, DynamoDB, custom backends |
 
 ---
 
 ## mzrdb vs Alternatives
 | Feature | **mzrdb** | `quick.db` | `lowdb` | `enmap` |
 | :--- | :--- | :--- | :--- | :--- |
-| **Multiple backends behind one API** | 7 built-in + custom plugins | SQLite only | JSON / adapter DIY | SQLite only |
+| **Multiple backends behind one API** | 9 built-in + custom plugins | SQLite only | JSON / adapter DIY | SQLite only |
 | **Table-split multi-file JSON** | Built-in (`multifile-jsondb`) | No | No | No |
 | **Zero native C++ build tools** | Yes (`jsondb`, `multifile`, Node `sqlitedb`) | Requires SQLite bindings | Yes | Requires `better-sqlite3` |
 | **MongoDB adapter included** | Yes (`mongodb`) | No | No | No |
@@ -148,25 +160,32 @@ Measured on **Node.js v26.13.0** (`linux x64`) with `node benchmarks/run.js` (5,
 
 | Adapter | Bulk Write (5,000) | Cold Read | Hot Read (50x avg) | Incremental Write (300) | `setMany` (300) | Disk Size |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **`jsondb`** | 6.82 ms | 3.48 ms | 2.892 ms | 99.79 ms | 1.17 ms | 424.54 Kb |
-| **`multifile-jsondb` (`autoFlush: true`)** | 1.73 ms | 3.06 ms | **0.008 ms** | 25.77 ms | 1.55 ms | 424.54 Kb |
-| **`multifile-jsondb` (`autoFlush: false`)** | **0.86 ms** | 3.10 ms | **0.007 ms** | **2.34 ms** | **1.08 ms** | 424.54 Kb |
-| **`sqlitedb` (`node:sqlite`)** | 7.35 ms | 3.19 ms | 2.902 ms | 96.17 ms | **0.84 ms** | 498.73 Kb |
-| **`memorydb`** | 0.11 ms | - | 0.000 ms | 0.48 ms | 1.05 ms | 424.54 Kb |
+| **`jsondb`** | 7.61 ms | 7.77 ms | 2.825 ms | 93.83 ms | 1.12 ms | 424.54 Kb |
+| **`multifile-jsondb` (`autoFlush: true`)** | 1.32 ms | **2.84 ms** | **0.008 ms** | 23.50 ms | 1.65 ms | 424.54 Kb |
+| **`multifile-jsondb` (`autoFlush: false`)** | **0.88 ms** | 3.41 ms | **0.009 ms** | **1.89 ms** | 0.98 ms | 424.54 Kb |
+| **`sqlitedb` (`node:sqlite`)** | 4.78 ms | 3.07 ms | 2.826 ms | 91.40 ms | **0.80 ms** | 498.73 Kb |
+| **`memorydb`** | 0.09 ms | - | 0.000 ms | 0.46 ms | 0.51 ms | 424.54 Kb |
+| **`bsondb`** (`bson`) | 9.47 ms | 6.91 ms | **0.000 ms** | 53.41 ms | 1.67 ms | 486.13 Kb |
+| **`yamldb`** (`yaml`) | 355.15 ms | 206.68 ms | 180.291 ms | 4188.14 ms | 22.65 ms | 527.07 Kb |
+| **`redisdb`** (`ioredis`, Docker localhost) | 1.32 ms | 5.20 ms | 3.110 ms | 93.44 ms | 80.51 ms | Remote (redis) |
+| **`postgresdb`** (`pg`, Docker localhost) | 15.50 ms | 18.29 ms | 6.601 ms | 1939.35 ms | 1815.28 ms | Remote (postgres) |
+| **`mongodb`** (`mongoose`, Docker localhost) | 85.50 ms | 9.95 ms | 4.274 ms | 374.28 ms | 329.92 ms | Remote (MongoDB) |
 
-> Reproduce locally anytime with `node benchmarks/run.js`. Full methodology in [BENCHMARKS.md](./BENCHMARKS.md).
+> `redisdb`, `postgresdb`, and `mongodb` were measured against local Docker containers on `127.0.0.1` (`setMany` reflects sequential per-key awaits over TCP in `AsyncBaseAdapter`). Reproduce locally with `node benchmarks/run.js` (with `--redis-url`, `--postgres-url`, `--mongo-url`). Full methodology in [BENCHMARKS.md](./BENCHMARKS.md).
 
 ---
 
-## Key Features in v1.8
-- **Isolated Instances + Singleton Compatibility:** Use `createDatabase(options)` or `new MzrDB(options)` alongside classic `require('mzrdb')`.
+## Key Features in v1.9
+- **Isolated Instances + Singleton Compatibility:** Use `createDatabase(options)` or `new MZRdb(options)` alongside classic `require('mzrdb')`.
+- **9 Built-in Adapters + Custom Plugins:** `jsondb`, `multifile-jsondb`, `sqlitedb`, `memorydb`, `bsondb`, `yamldb`, `mongodb`, `redisdb`, `postgresdb`, plus `BaseAdapter` / `registerAdapter()`.
+- **Atomic `transaction(fn)`:** Native SQL `BEGIN/COMMIT/ROLLBACK` on `sqlitedb` & `postgresdb` and snapshot rollback on local/memory adapters.
 - **Safe Falsy Storage:** Properly stores `0`, `false`, and `""` (empty strings stripped only when `setNoBlankData(true)` is enabled).
 - **TTL (Auto-Expiration):** `db.set('cooldown.123', true, { ttl: 60000 })`, `db.ttl(key)`, `db.persist(key)`, `db.pruneExpired()`.
-- **AES-256-GCM Encryption:** Pass `encryptionKey` to encrypt stored data on disk transparently.
+- **AES-256-GCM Encryption:** Pass `encryptionKey` to encrypt stored data transparently.
 - **Rich Query Engine:** Filter array collections with `$eq`, `$ne`, `$gt`, `$gte`, `$lt`, `$lte`, `$in`, `$nin`, `$includes`, `$regex`, `$exists`, or callback predicates, plus `{ sort, limit, skip }`.
 - **Batch Operations & Helpers:** `setMany()`, `getMany()`, `deleteMany()`, `ensure()`, `update()`.
 - **Events:** Listen to `db.on('set', ...)`, `db.on('delete', ...)`, `db.on('clear', ...)`.
-- **Custom Adapters:** Extend `BaseAdapter` and call `registerAdapter('my-db', MyAdapter)`.
+- **Local Studio Web UI & MCP Server:** Inspect and edit data visually via `npx mzrdb studio` or connect AI coding tools via `npx mzrdb mcp`.
 - **Multi-Language Error Messages:** `en`, `tr`, `es`, `de`, `pt` (disable Discord link in production with `showSupportLink: false`).
 - **Security Hardened:** Blocks `__proto__`, `constructor`, `prototype` key pollution and `../` path traversal.
 
@@ -294,13 +313,16 @@ await db.moveToMongo('./mzrdb/mzrdb.json');
 
 ---
 
-## CLI & MCP Server for AI Agents
-Use `mzrdb` directly from the terminal or connect AI coding tools (Antigravity, Claude Desktop, Cursor) to your local database via Model Context Protocol (MCP):
+## CLI, Studio UI & MCP Server
+Use `mzrdb` directly from the terminal, inspect data in a local browser UI (`mzrdb studio`), or connect AI coding tools (Antigravity, Claude Desktop, Cursor) via Model Context Protocol (MCP):
 
 ```bash
 # Inspect database tables & stats
 npx mzrdb info --adapter multifile-jsondb --folder ./mzrdb
 npx mzrdb tables --folder ./mzrdb
+
+# Launch local Studio web UI on http://127.0.0.1:4545
+npx mzrdb studio --adapter multifile-jsondb --folder ./mzrdb --port 4545
 
 # Read, query, migrate, and backup
 npx mzrdb get users.123 --adapter multifile-jsondb

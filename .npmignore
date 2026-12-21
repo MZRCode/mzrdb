@@ -1,10 +1,13 @@
 mzrdb-test/
 tmp/
 docs/
+examples/
 test/
 benchmarks/
 .github/
 tsconfig.json
+tsconfig.types.json
+CHANGELOG.md
 CONTRIBUTING.md
 CODE_OF_CONDUCT.md
 context7.json

@@ -14,6 +14,8 @@ const BUILTIN_ADAPTERS = {
   yamldb: () => require('../adapters/yamldb'),
   sqlitedb: () => require('../adapters/sqlitedb'),
   memorydb: () => require('../adapters/memorydb'),
+  redisdb: () => require('../adapters/redisdb'),
+  postgresdb: () => require('../adapters/postgresdb'),
   mongodb: () => require('../adapters/mongodb/index'),
 };
 
@@ -43,9 +45,9 @@ function formatByteSize(bytes) {
   return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} Gb`;
 }
 
-class MzrDB extends EventEmitter {
+class MZRdb extends EventEmitter {
   /**
-   * Creates a new isolated MzrDB instance.
+   * Creates a new isolated MZRdb instance.
    * @param {object} [options]
    */
   constructor(options = {}) {
@@ -68,13 +70,14 @@ class MzrDB extends EventEmitter {
 
     this.mongo = false;
     this.mongoOptions = options.mongoOptions || (options.url ? { url: options.url, schema: options.schema } : null);
+    this.extraAdapterOptions = { ...options };
     this.adapterClass = null;
     this.adapter = null;
     this.adapterName = 'json';
     this.options = {};
     this._adapterDirty = true;
 
-    if (options.adapter) this.setAdapter(options.adapter, this.mongoOptions || undefined);
+    if (options.adapter) this.setAdapter(options.adapter, this.mongoOptions || options);
   }
 
   static registerAdapter(name, AdapterClass) {
@@ -90,7 +93,7 @@ class MzrDB extends EventEmitter {
   }
 
   registerAdapter(name, AdapterClass) {
-    return MzrDB.registerAdapter(name, AdapterClass);
+    return MZRdb.registerAdapter(name, AdapterClass);
   }
 
   _disposeCurrentAdapter() {
@@ -165,6 +168,7 @@ class MzrDB extends EventEmitter {
       : { seperator: separator, separator, message: this.message };
 
     this.options = {
+      ...(this.extraAdapterOptions || {}),
       dbName: this.file || 'mzrdb',
       dbFolder: this.folder || 'mzrdb',
       noBlankData: Boolean(this.noBlankData),
@@ -295,7 +299,7 @@ class MzrDB extends EventEmitter {
       return true;
     };
 
-    if (!Object.prototype.hasOwnProperty.call(BUILTIN_ADAPTERS, adapter)) throw new TypeError(`Please write down one of the adapters we support. (${MzrDB.getRegisteredAdapters().join(' / ')})`);
+    if (!Object.prototype.hasOwnProperty.call(BUILTIN_ADAPTERS, adapter)) throw new TypeError(`Please write down one of the adapters we support. (${MZRdb.getRegisteredAdapters().join(' / ')})`);
 
     if (adapter !== 'mongodb') {
       this._disposeCurrentAdapter();
@@ -307,6 +311,8 @@ class MzrDB extends EventEmitter {
       this.adapterName = adapter.endsWith('db') ? adapter.slice(0, -2) : adapter;
 
       if (options && typeof options === 'object') {
+        this.extraAdapterOptions = { ...(this.extraAdapterOptions || {}), ...options };
+
         if (options.autoFlush !== undefined) this.autoFlush = Boolean(options.autoFlush);
         if (options.writeDelay !== undefined) this.writeDelay = options.writeDelay;
         if (options.encryptionKey !== undefined) this.encryptionKey = options.encryptionKey;
@@ -677,6 +683,7 @@ class MzrDB extends EventEmitter {
     const adapter = this._ensureAdapter();
 
     if (this.mongo) return 'Remote (MongoDB)';
+    if (this.adapterName === 'redis' || this.adapterName === 'postgres') return `Remote (${this.adapterName})`;
     if (typeof adapter.getByteSize === 'function') return formatByteSize(adapter.getByteSize());
 
     const dbName = this.options.dbName || 'mzrdb';
@@ -729,6 +736,15 @@ class MzrDB extends EventEmitter {
     this._disposeCurrentAdapter();
 
     return true;
+  }
+
+  transaction(fn) {
+    if (typeof fn !== 'function') throw new TypeError('Transaction callback must be a function.');
+
+    const adapter = this._ensureAdapter();
+    if (typeof adapter.transaction === 'function') return adapter.transaction(() => fn(this));
+
+    return fn(this);
   }
 
   get ping() {
@@ -857,13 +873,13 @@ class MzrDB extends EventEmitter {
 }
 
 function createDatabase(options = {}) {
-  return new MzrDB(options);
+  return new MZRdb(options);
 }
 
-const defaultInstance = new MzrDB();
+const defaultInstance = new MZRdb();
 
 const protoKeys = [
-  ...Object.getOwnPropertyNames(MzrDB.prototype),
+  ...Object.getOwnPropertyNames(MZRdb.prototype),
   ...Object.getOwnPropertyNames(EventEmitter.prototype),
 ];
 
@@ -871,15 +887,15 @@ for (const prop of protoKeys) {
   if (prop === 'constructor') continue;
 
   const descriptor =
-    Object.getOwnPropertyDescriptor(MzrDB.prototype, prop) ||
+    Object.getOwnPropertyDescriptor(MZRdb.prototype, prop) ||
     Object.getOwnPropertyDescriptor(EventEmitter.prototype, prop);
 
   if (descriptor && typeof descriptor.value === 'function') defaultInstance[prop] = descriptor.value.bind(defaultInstance);
 }
 
-defaultInstance.MzrDB = MzrDB;
+defaultInstance.MZRdb = MZRdb;
 defaultInstance.createDatabase = createDatabase;
-defaultInstance.registerAdapter = MzrDB.registerAdapter;
+defaultInstance.registerAdapter = MZRdb.registerAdapter;
 defaultInstance.BaseAdapter = BaseAdapter;
 defaultInstance.default = defaultInstance;
 

@@ -1,7 +1,7 @@
 'use strict';
 
+const { MZRdb } = require('../file/index');
 const readline = require('readline');
-const { MzrDB } = require('../file/index');
 
 function createMcpTools(allowWrite) {
   const tools = [
@@ -81,7 +81,7 @@ function createMcpTools(allowWrite) {
         },
       }
     );
-  }
+  };
 
   return tools;
 }
@@ -95,9 +95,8 @@ function handleToolCall(db, allowWrite, name, args = {}) {
         size: db.size,
         objects: db.length('object'),
       };
-      if (db.options.dbName && typeof db.adapter?.tables === 'function') {
-        payload.tables = db.tables();
-      }
+
+      if (db.options.dbName && typeof db.adapter?.tables === 'function') payload.tables = db.tables();
       return payload;
     }
     case 'mzrdb_tables':
@@ -109,6 +108,7 @@ function handleToolCall(db, allowWrite, name, args = {}) {
       if (mode === 'startsWith') return db.startsWith(args.pattern);
       if (mode === 'endsWith') return db.endsWith(args.pattern);
       if (mode === 'includes') return db.includes(args.pattern);
+
       return db.all('keys');
     }
     case 'mzrdb_find':
@@ -119,11 +119,14 @@ function handleToolCall(db, allowWrite, name, args = {}) {
       });
     case 'mzrdb_set': {
       if (!allowWrite) throw new Error('Write access is disabled. Start MCP server with --write to allow writes.');
+
       const opts = args.ttl ? { ttl: args.ttl } : undefined;
+
       return { key: args.key, value: db.set(args.key, args.value, opts) };
     }
     case 'mzrdb_delete': {
       if (!allowWrite) throw new Error('Write access is disabled. Start MCP server with --write to allow writes.');
+
       return { key: args.key, deleted: db.delete(args.key) };
     }
     default:
@@ -133,7 +136,8 @@ function handleToolCall(db, allowWrite, name, args = {}) {
 
 function startMcpServer(options = {}) {
   const allowWrite = Boolean(options.allowWrite);
-  const db = new MzrDB({
+
+  const db = new MZRdb({
     adapter: options.adapter || 'multifile-jsondb',
     folder: options.folder || 'mzrdb',
     file: options.file || 'mzrdb',
@@ -154,6 +158,7 @@ function startMcpServer(options = {}) {
     if (!trimmed) return;
 
     let req;
+
     try {
       req = JSON.parse(trimmed);
     } catch {
@@ -161,6 +166,7 @@ function startMcpServer(options = {}) {
     }
 
     const { id, method, params } = req;
+
     if (id === undefined) return;
 
     try {
@@ -180,6 +186,7 @@ function startMcpServer(options = {}) {
         send({ jsonrpc: '2.0', id, result: { tools } });
       } else if (method === 'tools/call') {
         const result = handleToolCall(db, allowWrite, params?.name, params?.arguments);
+
         send({
           jsonrpc: '2.0',
           id,
@@ -193,7 +200,7 @@ function startMcpServer(options = {}) {
           id,
           error: { code: -32601, message: `Method not found: ${method}` },
         });
-      }
+      };
     } catch (err) {
       send({
         jsonrpc: '2.0',

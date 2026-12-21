@@ -6,6 +6,8 @@ export type BuiltinAdapterName =
   | 'bsondb'
   | 'yamldb'
   | 'memorydb'
+  | 'redisdb'
+  | 'postgresdb'
   | 'mongodb';
 
 export type AdapterName = BuiltinAdapterName | (string & {});
@@ -26,7 +28,7 @@ export interface MongoOptions {
   connectionOptions?: Record<string, any>;
 }
 
-export interface MzrDBOptions {
+export interface MZRdbOptions {
   adapter?: AdapterName | (new (options?: any) => any);
   folder?: string;
   dbFolder?: string;
@@ -45,6 +47,16 @@ export interface MzrDBOptions {
   url?: string;
   schema?: string | null;
   mongoOptions?: MongoOptions;
+  host?: string;
+  port?: number;
+  password?: string;
+  db?: number;
+  prefix?: string;
+  tableName?: string;
+  connectionString?: string;
+  ssl?: any;
+  client?: any;
+  pool?: any;
 }
 
 export interface SetOptions {
@@ -99,8 +111,8 @@ export declare class BaseAdapter {
   deleteAll(): boolean;
 }
 
-export declare class MzrDB {
-  constructor(options?: MzrDBOptions);
+export declare class MZRdb {
+  constructor(options?: MZRdbOptions);
 
   readonly version: string;
   readonly size: string;
@@ -175,6 +187,7 @@ export declare class MzrDB {
   destroy(): true;
   flush(): boolean;
   close(): boolean;
+  transaction<R = any>(fn: (tx: MZRdb) => R): R;
   length(type?: 'all' | 'char' | 'object' | 'word'): number;
 
   move(quickDB: QuickDB): Promise<true>;
@@ -206,23 +219,23 @@ export declare class MzrDB {
   migrate(sourcePath?: string): true;
 }
 
-export interface MzrDBSingleton extends MzrDB {
-  MzrDB: typeof MzrDB;
+export interface MZRdbSingleton extends MZRdb {
+  MZRdb: typeof MZRdb;
   createDatabase: typeof createDatabase;
   registerAdapter: typeof registerAdapter;
   BaseAdapter: typeof BaseAdapter;
-  default: MzrDBSingleton;
+  default: MZRdbSingleton;
 }
 
 export declare const version: string;
 export declare const size: string;
 export declare const ping: PingMetrics;
 
-export declare function createDatabase(options?: MzrDBOptions): MzrDB;
+export declare function createDatabase(options?: MZRdbOptions): MZRdb;
 export declare function registerAdapter(name: string, AdapterClass: new (options?: any) => any): boolean;
-export declare function on(event: 'set' | 'delete' | 'clear' | 'error' | string, listener: (...args: any[]) => void): MzrDBSingleton;
-export declare function once(event: string, listener: (...args: any[]) => void): MzrDBSingleton;
-export declare function off(event: string, listener: (...args: any[]) => void): MzrDBSingleton;
+export declare function on(event: 'set' | 'delete' | 'clear' | 'error' | string, listener: (...args: any[]) => void): MZRdbSingleton;
+export declare function once(event: string, listener: (...args: any[]) => void): MZRdbSingleton;
+export declare function off(event: string, listener: (...args: any[]) => void): MZRdbSingleton;
 
 export declare function setLanguage(language: SupportedLanguage): string;
 export declare function setReadable(readable: boolean): boolean;
@@ -284,6 +297,7 @@ export declare function loadBackup(filePath: string): true;
 export declare function destroy(): true;
 export declare function flush(): boolean;
 export declare function close(): boolean;
+export declare function transaction<R = any>(fn: (tx: MZRdb) => R): R;
 export declare function length(type?: 'all' | 'char' | 'object' | 'word'): number;
 
 export declare function move(quickDB: QuickDB): Promise<true>;
@@ -316,5 +330,5 @@ export declare function migrate(sourcePath?: string): true;
 export { del as delete };
 export { exports as export };
 
-declare const defaultDb: MzrDBSingleton;
+declare const defaultDb: MZRdbSingleton;
 export default defaultDb;

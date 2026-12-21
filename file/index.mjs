@@ -5,7 +5,7 @@ const mzrdb = require('./index.js');
 
 export default mzrdb;
 
-export const MzrDB = mzrdb.MzrDB;
+export const MZRdb = mzrdb.MZRdb;
 export const createDatabase = mzrdb.createDatabase;
 export const registerAdapter = mzrdb.registerAdapter;
 export const BaseAdapter = mzrdb.BaseAdapter;
@@ -67,6 +67,7 @@ export const includes = mzrdb.includes;
 export const destroy = mzrdb.destroy;
 export const flush = mzrdb.flush;
 export const close = mzrdb.close;
+export const transaction = mzrdb.transaction;
 export const deleteMongo = mzrdb.deleteMongo;
 export const moveToMongo = mzrdb.moveToMongo;
 export const uptime = mzrdb.uptime;

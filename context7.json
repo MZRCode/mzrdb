@@ -13,7 +13,7 @@
     "docs/.vitepress/cache"
   ],
   "rules": [
-    "Use createDatabase() or new MzrDB() for isolated instances; default require('mzrdb') returns the singleton instance.",
+    "Use createDatabase() or new MZRdb() for isolated instances; default require('mzrdb') returns the singleton instance.",
     "MongoDB adapter methods return Promises and must be awaited; all local adapters are synchronous.",
     "Preserve 0, false, and empty strings by using undefined checks; use setNoBlankData(true) only when empty strings and null should be stripped."
   ]

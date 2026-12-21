@@ -396,6 +396,41 @@ class BaseAdapter {
     return true;
   }
 
+  transaction(fn) {
+    if (typeof fn !== 'function') throw new TypeError('Transaction callback must be a function.');
+
+    const snapshot = JSON.parse(JSON.stringify(this.getAllData()));
+    const ttlSnapshot = this.ttlStore ? new Map(this.ttlStore.entries) : null;
+
+    const rollback = () => {
+      this.deleteAll();
+
+      if (Object.keys(snapshot).length > 0) this.setMany(snapshot);
+      if (this.ttlStore && ttlSnapshot) {
+        this.ttlStore.entries = ttlSnapshot;
+        this.ttlStore.save();
+      };
+    };
+
+    try {
+      const result = fn(this);
+
+      if (result && typeof result.then === 'function') {
+        return result.catch((err) => {
+          rollback();
+
+          throw err;
+        });
+      };
+
+      return result;
+    } catch (err) {
+      rollback();
+
+      throw err;
+    }
+  }
+
   export(fileName) {
     if (!fileName || typeof fileName !== 'string') throw new TypeError(this._err('blankType', 'File name must be a string.'));
 

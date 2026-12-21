@@ -4,7 +4,10 @@ layout: home
 hero:
   name: mzrdb
   text: One Unified Interface for Local & Cloud Node.js Databases
-  tagline: Start with zero-dependency JSON or table-split MultiFile JSON, scale to SQLite WAL or MongoDB without rewriting your queries.
+  tagline: Start with zero-dependency JSON or table-split MultiFile JSON, scale to SQLite WAL, Redis, PostgreSQL, or MongoDB without rewriting your queries.
+  image:
+    src: /logo.svg
+    alt: mzrdb
   actions:
     - theme: brand
       text: Get Started
@@ -19,12 +22,12 @@ hero:
 features:
   - title: Table-Split MultiFile JSON
     details: Split monolithic JSON files into atomic per-table files (users.json, config.json) with non-Latin filename normalization and ~360x faster hot reads.
-  - title: Built-in SQLite & Memory
-    details: Use Node 22.5+ built-in node:sqlite in WAL mode without C++ build tools, or memorydb for fast ephemeral caches and tests.
-  - title: TTL, Encryption & Rich Queries
-    details: Auto-expiring keys ({ ttl }), transparent AES-256-GCM encryption, and Mongo-like filters ($gt, $in, $regex, callbacks, sort, limit).
-  - title: CLI & MCP Server Ready
-    details: Inspect, migrate, backup, or expose local mzrdb databases to AI coding assistants via stdio Model Context Protocol (npx mzrdb mcp).
+  - title: Built-in SQLite, Redis & PostgreSQL
+    details: Use Node 22.5+ built-in node:sqlite in WAL mode without C++ build tools, plus redisdb, postgresdb, and memorydb adapters.
+  - title: TTL, Encryption & Transactions
+    details: Auto-expiring keys ({ ttl }), AES-256-GCM encryption, atomic transaction(fn) rollback, and Mongo-like filters ($gt, $in, sort, limit).
+  - title: CLI, Studio UI & MCP Ready
+    details: Inspect data visually with npx mzrdb studio, manage via CLI, or connect AI agents via stdio MCP (npx mzrdb mcp).
 ---
 
 ## Install in Seconds
@@ -37,7 +40,7 @@ const { createDatabase } = require('mzrdb');
 
 const db = createDatabase({
   adapter: 'multifile-jsondb',
-  folder: './data',
+  folder: './mzrdb',
   readable: true,
 });
 
@@ -49,10 +52,15 @@ db.set('cooldown.123', true, { ttl: 60_000 });
 ## Measured Performance (Node.js v26.13.0)
 | Adapter | Bulk Write (5,000) | Hot Read (avg) | Incremental (300) | `setMany` (300) |
 | :--- | :---: | :---: | :---: | :---: |
-| `jsondb` | 6.82 ms | 2.892 ms | 99.79 ms | 1.17 ms |
-| `multifile-jsondb` (`autoFlush: true`) | 1.73 ms | **0.008 ms** | 25.77 ms | 1.55 ms |
-| `multifile-jsondb` (`autoFlush: false`) | **0.86 ms** | **0.007 ms** | **2.34 ms** | **1.08 ms** |
-| `sqlitedb` (`node:sqlite` WAL) | 7.35 ms | 2.902 ms | 96.17 ms | **0.84 ms** |
-| `memorydb` | 0.11 ms | 0.000 ms | 0.48 ms | 1.05 ms |
+| `jsondb` | 7.61 ms | 2.825 ms | 93.83 ms | 1.12 ms |
+| `multifile-jsondb` (`autoFlush: true`) | 1.32 ms | **0.008 ms** | 23.50 ms | 1.65 ms |
+| `multifile-jsondb` (`autoFlush: false`) | **0.88 ms** | **0.009 ms** | **1.89 ms** | 0.98 ms |
+| `sqlitedb` (`node:sqlite` WAL) | 4.78 ms | 2.826 ms | 91.40 ms | **0.80 ms** |
+| `memorydb` | 0.09 ms | 0.000 ms | 0.46 ms | 0.51 ms |
+| `bsondb` (`bson`) | 9.47 ms | **0.000 ms** | 53.41 ms | 1.67 ms |
+| `yamldb` (`yaml`) | 355.15 ms | 180.291 ms | 4188.14 ms | 22.65 ms |
+| `redisdb` (`ioredis`, Docker localhost) | 1.32 ms | 3.110 ms | 93.44 ms | 80.51 ms |
+| `postgresdb` (`pg`, Docker localhost) | 15.50 ms | 6.601 ms | 1939.35 ms | 1815.28 ms |
+| `mongodb` (`mongoose`, Docker localhost) | 85.50 ms | 4.274 ms | 374.28 ms | 329.92 ms |
 
-See [Benchmarks](/reference/benchmarks) and [FAQ](/reference/faq).
+> `redisdb`, `postgresdb`, and `mongodb` were measured against local Docker containers on `127.0.0.1`. See [Benchmarks](/reference/benchmarks), [Adapters](/guide/adapters), and [FAQ](/reference/faq).
