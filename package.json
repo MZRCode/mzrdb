@@ -16,7 +16,7 @@
     "./package.json": "./package.json"
   },
   "bin": {
-    "mzrdb": "./bin/mzrdb.js"
+    "mzrdb": "bin/mzrdb.js"
   },
   "files": [
     "adapters/",
@@ -46,11 +46,11 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/mzrcode/mzrdb.git"
+    "url": "git+https://github.com/MZRCode/mzrdb.git"
   },
   "homepage": "https://mzrdb.js.org",
   "bugs": {
-    "url": "https://github.com/mzrcode/mzrdb/issues"
+    "url": "https://github.com/MZRCode/mzrdb/issues"
   },
   "keywords": [
     "mzr",
