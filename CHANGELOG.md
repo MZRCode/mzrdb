@@ -5,7 +5,7 @@ All notable changes to **mzrdb** are documented in this file.
 
 ### Added
 - **Scoped `db.all(key)` / `db.allAsync(key)` support** on top of existing `'all' | 'object' | 'keys' | 'values'` modes (e.g. `db.all('users')` returns the `users` subtree/table directly).
-- **`mysqldb` & `firebasedb` adapters** (`mysql2/promise` and `firebase-admin` RTDB) with short adapter aliases (`mysql`, `firebase`, `mongo`, etc.).
+- **`mysqldb` & `firebasedb` adapters** (`mysql2/promise` and `firebase-admin` RTDB) with short adapter aliases (`mysql`, `firebase`, `mongo`, etc.) and benchmark runner support (`--mysql-url`, `--firebase-url`, `--firebase-service-account`).
 - **`db.path(prefix)`** scoped sub-database API (nested `.path()`, `*Async` twins, `all()`, `deleteAll()`).
 - **`*Async` method twins** (`setAsync`, `getAsync`, `allAsync`, `findAsync`, etc.) across `MZRdb`, `AsyncMZRdb`, ESM exports, and TypeScript definitions.
 - **Embedded Web Panel (`db.setWebPanel()` / `webPanel` option)** and Studio UI upgrades: async adapter support, live `Events` panel (`/api/events`), JSON `Import`/`Export`/`Delete All`, automatic pre-delete JSON safety backups (`.backups/` or OS temp `mzrdb-backups/`), optional `password`/`token` auth (`HttpOnly` HMAC cookie + `Bearer`), and custom `title`/`theme`.

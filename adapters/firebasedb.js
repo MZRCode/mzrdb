@@ -48,19 +48,39 @@ class FirebaseDB extends AsyncBaseAdapter {
             }
           };
 
-          const existingApps = Array.isArray(this.admin.apps) ? this.admin.apps : [];
+          const existingApps = typeof this.admin.getApps === 'function'
+            ? this.admin.getApps()
+            : (Array.isArray(this.admin.apps) ? this.admin.apps : []);
 
-          this.app = existingApps[0] || this.admin.initializeApp({
-            credential: this.options.credential || (
-              this.options.serviceAccount
-                ? this.admin.credential.cert(this.options.serviceAccount)
-                : this.admin.credential.applicationDefault()
-            ),
-            databaseURL: this.options.databaseURL || this.options.url,
-          });
+          const emulatorHost = process.env.FIREBASE_DATABASE_EMULATOR_HOST;
+          const databaseURL = this.options.databaseURL
+            || this.options.url
+            || (emulatorHost ? `http://${emulatorHost}/?ns=mzrdb-default` : undefined);
+
+          const appConfig = { databaseURL };
+          const certFn = typeof this.admin.cert === 'function'
+            ? this.admin.cert
+            : this.admin.credential && this.admin.credential.cert;
+
+          const adcFn = typeof this.admin.applicationDefault === 'function'
+            ? this.admin.applicationDefault
+            : this.admin.credential && this.admin.credential.applicationDefault;
+
+          if (this.options.credential) appConfig.credential = this.options.credential;
+          else if (this.options.serviceAccount && typeof certFn === 'function') appConfig.credential = certFn(this.options.serviceAccount);
+          else if (!emulatorHost && typeof adcFn === 'function') appConfig.credential = adcFn();
+
+          this.app = existingApps[0] || this.admin.initializeApp(appConfig);
         };
 
-        this.database = this.app.database();
+        if (typeof this.app.database === 'function') {
+          this.database = this.app.database();
+        } else {
+          const { getDatabase } = require('firebase-admin/database');
+
+          this.database = getDatabase(this.app);
+        };
+
         return this.database;
       })().finally(() => {
         this._initPromise = null;

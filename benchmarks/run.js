@@ -148,7 +148,7 @@ async function benchRemoteAdapter(label, adapter, opts, bulkCount = 5000, incCou
       const reader = createDatabase({ adapter, ...opts });
       const val = await reader.get('records');
 
-      if (adapter !== 'mongodb' && typeof reader.disconnect === 'function') await reader.disconnect();
+      if (adapter !== 'mongodb' && adapter !== 'firebasedb' && typeof reader.disconnect === 'function') await reader.disconnect();
       return val.length;
     });
 
@@ -236,6 +236,27 @@ async function main() {
   const mongoUrl = flags['mongo-url'] || process.env.MONGO_URL;
   if (mongoUrl && safeCanRequire('mongoose')) rows.push(await benchRemoteAdapter('mongodb', 'mongodb', { url: mongoUrl, schema: 'mzrdb_bench' }));
   else console.log('[info] mongodb skipped (pass --mongo-url <url> with mongoose installed).');
+
+  const mysqlUrl = (typeof flags['mysql-url'] === 'string' && flags['mysql-url']) || process.env.MYSQL_URL;
+  if (mysqlUrl && (safeCanRequire('mysql2/promise') || safeCanRequire('mysql2'))) rows.push(await benchRemoteAdapter('mysqldb', 'mysqldb', { url: mysqlUrl, tableName: 'mzrdb_bench_kv' }));
+  else console.log('[info] mysqldb skipped (pass --mysql-url <url> with mysql2 installed).');
+
+  const firebaseUrl = (typeof flags['firebase-url'] === 'string' && flags['firebase-url'])
+    || process.env.FIREBASE_DATABASE_URL
+    || process.env.FIREBASE_URL
+    || (process.env.FIREBASE_DATABASE_EMULATOR_HOST ? `http://${process.env.FIREBASE_DATABASE_EMULATOR_HOST}/?ns=mzrdb-bench` : '');
+
+  const firebaseKeyPath = (typeof flags['firebase-service-account'] === 'string' && flags['firebase-service-account'])
+    || process.env.FIREBASE_SERVICE_ACCOUNT;
+
+  if (firebaseUrl && safeCanRequire('firebase-admin')) {
+    const firebaseOpts = { databaseURL: firebaseUrl, path: 'mzrdb_bench' };
+    if (firebaseKeyPath) firebaseOpts.serviceAccount = JSON.parse(fs.readFileSync(path.resolve(firebaseKeyPath), 'utf8'));
+
+    rows.push(await benchRemoteAdapter('firebasedb', 'firebasedb', firebaseOpts));
+  } else {
+    console.log('[info] firebasedb skipped (pass --firebase-url <url> or set FIREBASE_DATABASE_EMULATOR_HOST with firebase-admin installed).');
+  };
 
   console.table(rows);
 }

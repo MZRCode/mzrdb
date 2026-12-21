@@ -170,9 +170,11 @@ Measured on **Node.js v26.13.0** (`linux x64`) with `node benchmarks/run.js` (5,
 | **`yamldb`** (`yaml`) | 355.15 ms | 206.68 ms | 180.291 ms | 4188.14 ms | 22.65 ms | 527.07 Kb |
 | **`redisdb`** (`ioredis`, Docker localhost) | 1.32 ms | 5.20 ms | 3.110 ms | 93.44 ms | 80.51 ms | Remote (redis) |
 | **`postgresdb`** (`pg`, Docker localhost) | 15.50 ms | 18.29 ms | 6.601 ms | 1939.35 ms | 1815.28 ms | Remote (postgres) |
+| **`mysqldb`** (`mysql2`, Docker localhost) | 385.76 ms | 24.00 ms | 6.723 ms | 5907.24 ms | 5535.50 ms | Remote (mysql) |
 | **`mongodb`** (`mongoose`, Docker localhost) | 85.50 ms | 9.95 ms | 4.274 ms | 374.28 ms | 329.92 ms | Remote (MongoDB) |
+| **`firebasedb`** (`firebase-admin`, RTDB Emulator) | 231.27 ms | 84.94 ms | 40.416 ms | 1630.05 ms | 1234.51 ms | Remote (firebase) |
 
-> `redisdb`, `postgresdb`, and `mongodb` were measured against local Docker containers on `127.0.0.1` (`setMany` reflects sequential per-key awaits over TCP in `AsyncBaseAdapter`). Reproduce locally with `node benchmarks/run.js` (with `--redis-url`, `--postgres-url`, `--mongo-url`). Full methodology in [BENCHMARKS.md](./BENCHMARKS.md).
+> `redisdb`, `postgresdb`, `mysqldb`, and `mongodb` were measured against local Docker containers on `127.0.0.1`, and `firebasedb` against the local Firebase RTDB Emulator (`setMany` reflects sequential per-key awaits over TCP in `AsyncBaseAdapter`). Reproduce locally with `node benchmarks/run.js` (supporting `--redis-url`, `--postgres-url`, `--mysql-url`, `--mongo-url`, and `--firebase-url`). Full methodology in [BENCHMARKS.md](./BENCHMARKS.md).
 
 ---
 

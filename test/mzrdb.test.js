@@ -835,6 +835,41 @@ test('FirebaseDB adapter works end-to-end with mock RTDB, dotted keys, TTL, and 
   assert.ok((await db.ttl('keepme')) > 0);
   assert.equal(await db.persist('keepme'), true);
   assert.equal(await db.ttl('keepme'), null);
+
+  // Emulator host mode should initialize without requiring applicationDefault()
+  const prevEmu = process.env.FIREBASE_DATABASE_EMULATOR_HOST;
+  process.env.FIREBASE_DATABASE_EMULATOR_HOST = '127.0.0.1:9000';
+  let capturedAppConfig = null;
+  let adcCalled = false;
+
+  try {
+    const emuDb = createDatabase({
+      adapter: 'firebasedb',
+      admin: {
+        apps: [],
+        credential: {
+          applicationDefault() {
+            adcCalled = true;
+            return {};
+          },
+        },
+        initializeApp(cfg) {
+          capturedAppConfig = cfg;
+          return { database: () => mockDatabase };
+        },
+      },
+      path: 'emu_test',
+    });
+
+    await emuDb.set('ping', 'pong');
+
+    assert.equal(adcCalled, false);
+    assert.equal(capturedAppConfig.databaseURL, 'http://127.0.0.1:9000/?ns=mzrdb-default');
+    assert.equal(capturedAppConfig.credential, undefined);
+  } finally {
+    if (prevEmu === undefined) delete process.env.FIREBASE_DATABASE_EMULATOR_HOST;
+    else process.env.FIREBASE_DATABASE_EMULATOR_HOST = prevEmu;
+  }
 });
 
 test('Scoped path(), *Async, Date TTL, expire event, deep clone, event consistency, migrations, and moveFromMongo', async () => {
