@@ -1,7 +1,7 @@
 {
   "name": "mzrdb",
-  "version": "2.0.0",
-  "description": "Lightweight, multi-adapter Node.js & TypeScript database module supporting single-file JSON, table-split MultiFile JSON, SQLite, BSON, YAML, Memory, and MongoDB with a single unified interface.",
+  "version": "2.0.1",
+  "description": "Lightweight, multi-adapter Node.js & TypeScript database module supporting single-file JSON, table-split MultiFile JSON, SQLite, BSON, YAML, Memory, Redis, PostgreSQL, and MongoDB with a single unified interface.",
   "main": "./file/index.js",
   "module": "./file/index.mjs",
   "types": "./typings/index.d.ts",

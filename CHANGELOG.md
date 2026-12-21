@@ -1,6 +1,12 @@
 # Changelog
 All notable changes to **mzrdb** are documented in this file.
 
+## [2.0.1] - 2026-12-21
+
+### Changed
+- Updated `README.md` hero wordmark to a centered, transparent, dual-contrast PNG/SVG (`assets/wordmark.png`) rendered cleanly without `<picture>`/`height` box artifacts on both light and dark themes across GitHub and npm.
+- Updated `README.md` badges (`for-the-badge`), adapter descriptions (Redis & PostgreSQL), feature section title, and `package.json` description.
+
 ## [2.0.0] - 2026-12-21
 
 ### Breaking Changes

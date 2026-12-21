@@ -2,13 +2,13 @@
 
 <p>
   <a href="https://mzrdb.js.org">
-    <img alt="mzrdb" src="https://raw.githubusercontent.com/MZRCode/mzrdb/main/assets/wordmark.png" width="320">
+    <img alt="mzrdb" src="https://raw.githubusercontent.com/MZRCode/mzrdb/main/assets/wordmark.png" width="420">
   </a>
 </p>
 
 **Lightweight, multi-adapter Node.js & TypeScript database module.**
 
-Store data in single-file JSON, table-split Multi-file JSON (`multifile-jsondb`), zero-dependency SQLite (`sqlitedb`), BSON, YAML, In-Memory, or MongoDB - with **a single unified interface**.
+Store data in single-file JSON, table-split Multi-file JSON (`multifile-jsondb`), zero-dependency SQLite (`sqlitedb`), BSON, YAML, In-Memory, Redis, PostgreSQL, or MongoDB - with **a single unified interface**.
 
 <p>
   <a href="https://www.npmjs.com/package/mzrdb"><img src="https://img.shields.io/npm/dt/mzrdb?style=for-the-badge" alt="Total Downloads" /></a>
@@ -33,7 +33,7 @@ Store data in single-file JSON, table-split Multi-file JSON (`multifile-jsondb`)
 
 ---
 
-**mzrdb** is a zero-build, multi-adapter embedded and cloud database library for Node.js (`>=18`) and TypeScript. It solves the single-file JSON bottleneck with **`multifile-jsondb`** (splitting top-level objects into separate atomic table files) and **`sqlitedb`** (using Node.js built-in `node:sqlite`), while keeping seamless compatibility with single-file JSON, BSON, YAML, Memory, and MongoDB.
+**mzrdb** is a zero-build, multi-adapter embedded and cloud database library for Node.js (`>=18`) and TypeScript. It solves the single-file JSON bottleneck with **`multifile-jsondb`** (splitting top-level objects into separate atomic table files) and **`sqlitedb`** (using Node.js built-in `node:sqlite`), while keeping seamless compatibility with single-file JSON, BSON, YAML, Memory, Redis, PostgreSQL, and MongoDB.
 
 ## Table of Contents
 - [Installation](#installation)
@@ -41,7 +41,7 @@ Store data in single-file JSON, table-split Multi-file JSON (`multifile-jsondb`)
 - [Adapters Comparison](#adapters-comparison)
 - [mzrdb vs Alternatives](#mzrdb-vs-alternatives)
 - [Verified Benchmarks](#verified-benchmarks)
-- [Key Features in v1.9](#key-features-in-v19)
+- [Key Features](#key-features)
 - [Core API Examples](#core-api-examples)
 - [Multi-File Table Splitting & Migration](#multi-file-table-splitting--migration)
 - [CLI, Studio UI & MCP Server](#cli-studio-ui--mcp-server)
@@ -172,7 +172,7 @@ Measured on **Node.js v26.13.0** (`linux x64`) with `node benchmarks/run.js` (5,
 
 ---
 
-## Key Features in v1.9
+## Key Features
 - **Isolated Instances + Singleton Compatibility:** Use `createDatabase(options)` or `new MZRdb(options)` alongside classic `require('mzrdb')`.
 - **9 Built-in Adapters + Custom Plugins:** `jsondb`, `multifile-jsondb`, `sqlitedb`, `memorydb`, `bsondb`, `yamldb`, `mongodb`, `redisdb`, `postgresdb`, plus `BaseAdapter` / `registerAdapter()`.
 - **Atomic `transaction(fn)`:** Native SQL `BEGIN/COMMIT/ROLLBACK` on `sqlitedb` & `postgresdb` and snapshot rollback on local/memory adapters.
@@ -257,7 +257,7 @@ db.loadBackup('./mzrdb-backup');
 db.length('object'); // Key/table count
 db.ping; // { read: "0ms", write: "1ms", average: "0.5ms" }
 db.size; // "1.24 Kb"
-db.version; // "1.8.0"
+db.version; // "2.0.1"
 ```
 
 ### MongoDB Adapter (`async/await`)
@@ -352,6 +352,6 @@ No. `jsondb`, `multifile-jsondb`, and `memorydb` are 100% pure JavaScript with z
 ## Contributing & Support
 Contributions, custom adapters, and language translations are welcome! See [CONTRIBUTING.md](./CONTRIBUTING.md).
 
-- **GitHub Issues:** [github.com/mzrcode/mzrdb/issues](https://github.com/mzrcode/mzrdb/issues)
+- **GitHub Issues:** [github.com/MZRCode/mzrdb/issues](https://github.com/MZRCode/mzrdb/issues)
 - **Discord Community:** [discord.gg/ktVdQYrtXF](https://discord.gg/ktVdQYrtXF)
 - **License:** [MIT](./LICENSE)
