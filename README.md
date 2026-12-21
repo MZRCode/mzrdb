@@ -2,7 +2,7 @@
 
 <p>
   <a href="https://mzrdb.js.org">
-    <img alt="mzrdb" src="https://raw.githubusercontent.com/MZRCode/mzrdb/main/assets/wordmark.png" width="374" height="105">
+    <img alt="mzrdb" src="https://raw.githubusercontent.com/MZRCode/mzrdb/main/assets/wordmark.png" width="320">
   </a>
 </p>
 
