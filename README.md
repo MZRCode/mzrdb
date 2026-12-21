@@ -2,11 +2,7 @@
 
 <p>
   <a href="https://mzrdb.js.org">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/mzrcode/mzrdb/main/assets/wordmark-dark.png">
-      <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/mzrcode/mzrdb/main/assets/wordmark.png">
-      <img alt="mzrdb" src="https://raw.githubusercontent.com/mzrcode/mzrdb/main/assets/wordmark.png" width="374" height="105">
-    </picture>
+    <img alt="mzrdb" src="https://raw.githubusercontent.com/MZRCode/mzrdb/main/assets/wordmark.png" width="374" height="105">
   </a>
 </p>
 
@@ -15,21 +11,22 @@
 Store data in single-file JSON, table-split Multi-file JSON (`multifile-jsondb`), zero-dependency SQLite (`sqlitedb`), BSON, YAML, In-Memory, or MongoDB - with **a single unified interface**.
 
 <p>
-  <a href="https://www.npmjs.com/package/mzrdb"><img src="https://img.shields.io/npm/v/mzrdb.svg?style=for-the-badge" alt="npm version" /></a>
-  <a href="https://www.npmjs.com/package/mzrdb"><img src="https://img.shields.io/npm/dm/mzrdb.svg?style=for-the-badge" alt="npm monthly downloads" /></a>
-  <a href="https://www.npmjs.com/package/mzrdb"><img src="https://img.shields.io/npm/dt/mzrdb.svg?style=for-the-badge" alt="npm total downloads" /></a>
-  <a href="https://www.npmjs.com/package/mzrdb"><img src="https://img.shields.io/npm/l/mzrdb.svg?style=for-the-badge" alt="MIT License" /></a>
-  <a href="https://discord.gg/ktVdQYrtXF"><img src="https://img.shields.io/badge/Support-Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Discord Support" /></a>
+  <a href="https://www.npmjs.com/package/mzrdb"><img src="https://img.shields.io/npm/dt/mzrdb?style=for-the-badge" alt="Total Downloads" /></a>
+  <a href="https://www.npmjs.com/package/mzrdb"><img src="https://img.shields.io/npm/dw/mzrdb?style=for-the-badge" alt="Weekly Downloads" /></a>
+  <a href="https://www.npmjs.com/package/mzrdb"><img src="https://img.shields.io/npm/dm/mzrdb?style=for-the-badge" alt="Monthly Downloads" /></a>
 </p>
 
 <p>
-  <a href="https://mzrdb.js.org"><strong>Documentation (mzrdb.js.org)</strong></a> ·
-  <a href="https://github.com/mzrcode/mzrdb/blob/main/BENCHMARKS.md"><strong>Benchmarks</strong></a> ·
+  <a href="https://www.npmjs.com/package/mzrdb"><img src="https://img.shields.io/npm/v/mzrdb?style=for-the-badge" alt="Version" /></a>
+  <a href="https://www.npmjs.com/package/mzrdb"><img src="https://img.shields.io/npm/l/mzrdb?style=for-the-badge" alt="License" /></a>
+  <a href="https://mzrdb.js.org/" target="_blank"><img alt="Docs" src="https://img.shields.io/badge/Docs-mzrdb.js.org-5865F2?style=for-the-badge" /></a>
+  <a href="https://discord.gg/ktVdQYrtXF" target="_blank"><img alt="Discord" src="https://img.shields.io/badge/Discord-%20Support%20Server-7289da?style=for-the-badge&logo=discord&logoColor=white" /></a>
+</p>
+
+<p>
+  <a href="https://mzrdb.js.org"><strong>Documentation</strong></a> ·
+  <a href="https://github.com/MZRCode/mzrdb/blob/main/BENCHMARKS.md"><strong>Benchmarks</strong></a> ·
   <a href="https://mzrdb.js.org/llms.txt"><strong>llms.txt</strong></a>
-</p>
-
-<p>
-  <a href="https://www.buymeacoffee.com/mzrdev"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" width="120" height="30" alt="Buy Me A Coffee" /></a>
 </p>
 
 </div>
