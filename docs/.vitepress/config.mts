@@ -14,7 +14,7 @@ const softwareJsonLd = JSON.stringify({
   programmingLanguage: ['JavaScript', 'TypeScript'],
   runtimePlatform: 'Node.js >= 18',
   license: 'https://opensource.org/licenses/MIT',
-  softwareVersion: '1.9.0',
+  softwareVersion: '2.0.1',
   author: {
     '@type': 'Person',
     name: 'mzrdev',
@@ -66,6 +66,8 @@ export default defineConfig({
     ['link', { rel: 'shortcut icon', href: '/favicon.ico' }],
     ['link', { rel: 'apple-touch-icon', sizes: '180x180', href: '/apple-touch-icon.png' }],
     ['meta', { name: 'theme-color', content: '#3b82f6' }],
+    ['meta', { name: 'google-site-verification', content: '339k9DBi96aZ897y1qgIOWvZuhySvlvp_ximkhnyik8' }],
+    ['meta', { name: 'msvalidate.01', content: '635340C35009806B82FC9E87BB9A47B7' }],
     ['meta', { property: 'og:type', content: 'website' }],
     ['meta', { property: 'og:title', content: TITLE }],
     ['meta', { property: 'og:description', content: DESCRIPTION }],
