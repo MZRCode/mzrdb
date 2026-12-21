@@ -21,7 +21,7 @@ class MemoryDB extends BaseAdapter {
     if (!key) throw new TypeError(this._err('blankName', 'Key is required.'));
     if (data === undefined) throw new TypeError(this._err('blankData', 'Data is required.'));
 
-    shared.setNested(key, data, this.store, this.seperator);
+    shared.setNested(key, shared.cloneValue(data), this.store, this.seperator);
 
     if (this.noBlankData) shared.removeEmptyData(this.store);
     this._applyTtlOption(key, options);
@@ -35,7 +35,7 @@ class MemoryDB extends BaseAdapter {
     this._pruneTtl(key);
 
     const parts = shared.splitSafeKey(key, this.seperator);
-    return shared.getNested(this.store, this.seperator, ...parts);
+    return shared.cloneValue(shared.getNested(this.store, this.seperator, ...parts));
   }
 
   delete(key) {
@@ -48,7 +48,7 @@ class MemoryDB extends BaseAdapter {
   getAllData() {
     this._pruneTtl(null);
 
-    return this.store;
+    return shared.cloneValue(this.store);
   }
 
   deleteAll() {

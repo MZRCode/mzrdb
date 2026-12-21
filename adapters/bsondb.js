@@ -65,7 +65,8 @@ class BsonDB extends BaseAdapter {
     if (!key) throw new TypeError(this._err('blankName', 'Key is required.'));
     if (data === undefined) throw new TypeError(this._err('blankData', 'Data is required.'));
 
-    functions.set(key, data, this.content, this.seperator);
+    functions.set(key, shared.cloneValue(data), this.content, this.seperator);
+
     this._applyTtlOption(key, options);
     this.writeBSONFile();
 
@@ -80,9 +81,12 @@ class BsonDB extends BaseAdapter {
       if (!key) throw new TypeError(this._err('blankName', 'Key is required.'));
       if (value === undefined) throw new TypeError(this._err('blankData', 'Data is required.'));
 
-      functions.set(key, value, this.content, this.seperator);
+      const cloned = shared.cloneValue(value);
+      functions.set(key, cloned, this.content, this.seperator);
+
       this._applyTtlOption(key, options);
-      results[key] = value;
+
+      results[key] = shared.cloneValue(cloned);
     }
 
     this.writeBSONFile();
@@ -97,7 +101,7 @@ class BsonDB extends BaseAdapter {
     try {
       const parts = shared.splitSafeKey(key, this.seperator);
 
-      return functions.get(this.content, this.seperator, ...parts);
+      return shared.cloneValue(functions.get(this.content, this.seperator, ...parts));
     } catch (err) {
       if (err instanceof TypeError) throw err;
 
@@ -115,7 +119,7 @@ class BsonDB extends BaseAdapter {
   getAllData() {
     this._pruneTtl(null);
 
-    return this.content;
+    return shared.cloneValue(this.content);
   }
 
   deleteAll() {

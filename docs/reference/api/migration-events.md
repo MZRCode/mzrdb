@@ -16,12 +16,33 @@ db.set('economy.101.coins', 500);
 console.log(db.tables()); // ['mzrdb', 'users', 'economy']
 ```
 
-### `migrate(sourcePath?)` <Badge type="info" text="multifile-jsondb" /> {#migrate}
+### `registerMigration(name, fn)` {#registermigration}
 ```ts
-migrate(sourcePath?: string): true
+registerMigration(name: string, fn: MigrationFn): true
+registerMigration(fn: MigrationFn): true
 ```
 
-Splits a monolithic single-file JSON database into atomic per-table `.json` files, normalizes non-Latin table names (`günlük` -> `gunluk.json`), and saves a backup of the original file.
+Registers a named migration callback for sequential execution via `await db.migrate()` on any adapter.
+
+```js
+db.registerMigration('v1-normalize', async (database) => {
+  const legacy = await database.getAsync('old.value');
+  if (legacy !== undefined) {
+    await database.setAsync('new.value', legacy);
+    await database.deleteAsync('old.value');
+  }
+});
+
+await db.migrate();
+```
+
+### `migrate(sourcePath?)` <Badge type="info" text="MultiFile & Runner" /> {#migrate}
+```ts
+migrate(sourcePath?: string): true | Promise<true>
+migrate(migrations: Array<MigrationFn | { name?: string; fn: MigrationFn }>, context?: Record<string, any>): Promise<true>
+```
+
+When called on `multifile-jsondb` with a file path (or with no registered migrations), splits a monolithic single-file JSON database into atomic per-table `.json` files, normalizes non-Latin table names (`günlük` -> `gunluk.json`), and saves a backup. When migrations are registered or passed as an array, executes them sequentially and returns `Promise<true>`.
 
 | Parameter | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
@@ -89,23 +110,37 @@ db.setAdapter('mongodb', { url: process.env.MONGO_URL });
 await db.moveToMongo('./mzrdb/mzrdb.json');
 ```
 
+### `moveFromMongo(source)` <Badge type="info" text="Async" /> {#movefrommongo}
+```ts
+moveFromMongo(source: Array<{ key: string; value: any }> | Record<string, { key: string; value: any }> | MZRdb | AsyncMZRdb): Promise<true>
+```
+
+Copies entries from a MongoDB `MZRdb` instance or MongoDB document array into the currently active adapter.
+
+```js
+const mongoDb = createDatabase({ adapter: 'mongodb', url: process.env.MONGO_URL });
+const localDb = createDatabase({ adapter: 'sqlitedb', folder: './mzrdb' });
+await localDb.moveFromMongo(mongoDb);
+```
+
 ---
 
 ## Real-Time Events
 
 ### `on / once / off` <Badge type="tip" text="EventEmitter" /> {#events}
 ```ts
-on(event: 'set' | 'delete' | 'clear' | string, listener: (payload: any) => void): this
+on(event: 'set' | 'delete' | 'expire' | 'clear' | string, listener: (payload: any) => void): this
 once(event: string, listener: (payload: any) => void): this
 off(event: string, listener: (payload: any) => void): this
 ```
 
-Subscribe to database write events in real time.
+Subscribe to database write, delete, TTL expiration, and clear events in real time.
 
 | Event | Payload |
 | :--- | :--- |
-| `'set'` | `{ key, value, options, result }` |
+| `'set'` | `{ key, value?, options?, result }` |
 | `'delete'` | `{ key, result }` |
+| `'expire'` | `{ key }` |
 | `'clear'` | `{ result }` |
 
 ```js
@@ -113,12 +148,13 @@ db.on('set', ({ key, value }) => {
   console.log(`[SET] ${key} =>`, value);
 });
 
+db.on('expire', ({ key }) => console.log('TTL expired:', key));
 db.once('clear', () => console.log('Database cleared'));
 ```
 
 ---
 
-## Remote Helpers (`mongodb`, `redisdb`, `postgresdb`)
+## Remote Helpers (`mongodb`, `redisdb`, `postgresdb`, `mysqldb`, `firebasedb`)
 
 ### `uptime()` <Badge type="info" text="Async" /> {#uptime}
 ```ts
@@ -136,7 +172,7 @@ const ms = await db.uptime();
 connection(): Promise<string | boolean>
 ```
 
-Checks the active connection state on MongoDB, Redis, or PostgreSQL.
+Checks the active connection state on MongoDB, Redis, PostgreSQL, MySQL, or Firebase.
 
 ```js
 const state = await db.connection();

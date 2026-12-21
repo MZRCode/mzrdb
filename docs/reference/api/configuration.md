@@ -3,10 +3,11 @@ Constructors, read-only properties, runtime configuration setters, and lifecycle
 
 ## `createDatabase(options?)` <Badge type="tip" text="Recommended" /> {#createdatabase}
 ```ts
+createDatabase(options: MZRdbOptions & { adapter: AsyncAdapterName }): AsyncMZRdb
 createDatabase(options?: MZRdbOptions): MZRdb
 ```
 
-Creates an isolated `MZRdb` instance with its own adapter, folder, language, encryption, and event emitter.
+Creates an isolated `MZRdb` (or `AsyncMZRdb` when given `'mongodb'`, `'redisdb'`, `'postgresdb'`, `'mysqldb'`, or `'firebasedb'`) instance with its own adapter, folder, language, encryption, and event emitter.
 
 | Parameter | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
@@ -49,11 +50,11 @@ const db = new MZRdb({
 Returns the installed `mzrdb` package version from `package.json`.
 
 ```js
-console.log(db.version); // '1.9.0'
+console.log(db.version); // '2.1.0'
 ```
 
 ### `.size` <Badge type="info" text="readonly string" /> {#size}
-Returns formatted storage size (e.g. `'424.54 Kb'`), summing all table files on `multifile-jsondb`, or `'Remote (redis)'` / `'Remote (postgres)'` / `'Remote (MongoDB)'` on remote backends.
+Returns formatted storage size (e.g. `'424.54 Kb'`), summing all table files on `multifile-jsondb`, or `'Remote (redis)'` / `'Remote (postgres)'` / `'Remote (mysql)'` / `'Remote (firebase)'` / `'Remote (MongoDB)'` on remote backends.
 
 ```js
 console.log(db.size);
@@ -65,6 +66,9 @@ Measures read, write, and average adapter latency. Returns [`PingMetrics`](/refe
 ```js
 console.log(db.ping); // { read: '0ms', write: '1ms', average: '0.5ms' }
 ```
+
+### `.webPanelServer` <Badge type="info" text="readonly WebPanelServer | null" /> {#webpanelserver}
+Exposes the underlying HTTP server instance created by [`setWebPanel()`](#setwebpanel), or `null` when disabled.
 
 ---
 
@@ -165,15 +169,44 @@ Hides (`false`) or shows (`true`) the Discord support link appended to validatio
 db.setShowSupportLink(false);
 ```
 
-### `setEncryption(encryptionKey)` {#setencryption}
+### `setEncryption(encryptionKey)` <Badge type="info" text="Alias: setEncryptionKey" /> {#setencryption}
 ```ts
 setEncryption(encryptionKey: string | null): boolean
 ```
 
-Sets or clears the AES-256-GCM encryption passphrase for supported local adapters. Returns `true` when encryption is active.
+Sets or clears the AES-256-GCM encryption passphrase for supported local and remote adapters. Returns `true` when encryption is active.
 
 ```js
 db.setEncryption(process.env.MZRDB_SECRET);
+```
+
+### `setWebPanel(enabled, portOrOptions?, options?)` {#setwebpanel}
+```ts
+setWebPanel(enabled: boolean, portOrOptions?: number | WebPanelOptions, options?: WebPanelOptions): boolean
+```
+
+Starts or stops the embedded Studio Web UI attached directly to the live `db` instance (including `memorydb` and async adapters). See [`WebPanelOptions`](/reference/api/options#webpaneloptions).
+
+```js
+db.setWebPanel(true, 2229, {
+  title: 'Admin Panel',
+  password: 'secret',
+  actions: { import: true, export: true, deleteAll: false },
+});
+```
+
+### `path(prefix)` {#path}
+```ts
+path(prefix: string): ScopedDatabase | AsyncScopedDatabase
+```
+
+Returns a prefix-scoped database view where every key operation automatically prepends `prefix` (supports nested `.path()` chaining and all `*Async` methods).
+
+```js
+const users = db.path('users');
+users.set('123.name', 'Ada');
+users.get('123.name'); // 'Ada'
+users.all();           // { '123': { name: 'Ada' } }
 ```
 
 ### `setAutoFlush(autoFlush)` {#setautoflush}
@@ -207,7 +240,7 @@ db.setCheckUpdates(false);
 transaction<R>(fn: (tx: MZRdb) => R): R | Promise<R>
 ```
 
-Executes a block atomically. If `fn` throws an error, every write inside the callback rolls back automatically (SQL `BEGIN/COMMIT/ROLLBACK` on `sqlitedb` & `postgresdb`, snapshot rollback on file/memory adapters).
+Executes a block atomically. If `fn` throws an error, every write inside the callback rolls back automatically (SQL `BEGIN/COMMIT/ROLLBACK` on `sqlitedb`, `postgresdb`, & `mysqldb`, snapshot rollback on file/memory adapters).
 
 | Parameter | Type | Description |
 | :--- | :--- | :--- |
@@ -235,10 +268,10 @@ db.flush();
 
 ### `close()` {#close}
 ```ts
-close(): boolean
+close(): boolean | Promise<boolean>
 ```
 
-Flushes pending writes and cleanly closes open file/SQLite handles.
+Flushes pending writes, stops any running `webPanelServer`, and cleanly closes open file, SQLite, or remote adapter handles.
 
 ```js
 process.on('SIGINT', () => {

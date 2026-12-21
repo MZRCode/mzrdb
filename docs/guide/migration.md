@@ -27,10 +27,36 @@ db.setAdapter('multifile-jsondb');
 await db.move(quickdb);
 ```
 
-## Local JSON to MongoDB
+## Local JSON to MongoDB (and Back)
 ```js
 const db = require('mzrdb');
 db.setAdapter('mongodb', { url: process.env.MONGO_URL });
 
 await db.moveToMongo('./mzrdb/mzrdb.json');
+```
+
+To copy entries from MongoDB back into any active adapter:
+
+```js
+const mongoDb = createDatabase({ adapter: 'mongodb', url: process.env.MONGO_URL });
+const localDb = createDatabase({ adapter: 'multifile-jsondb', folder: './mzrdb' });
+
+await localDb.moveFromMongo(mongoDb);
+```
+
+## Programmatic Data Migrations
+Register ordered migration callbacks with `registerMigration(name, fn)` and run them with `await db.migrate()` on any adapter:
+
+```js
+const db = createDatabase({ adapter: 'sqlitedb', folder: './mzrdb' });
+
+db.registerMigration('rename-legacy-key', async (database) => {
+  const oldVal = await database.getAsync('legacy.token');
+  if (oldVal !== undefined) {
+    await database.setAsync('auth.token', oldVal);
+    await database.deleteAsync('legacy.token');
+  }
+});
+
+await db.migrate();
 ```

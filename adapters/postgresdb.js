@@ -3,13 +3,6 @@
 const AsyncBaseAdapter = require('./AsyncBaseAdapter');
 const shared = require('../functions/shared');
 
-function sanitizeTableName(name) {
-  const safe = String(name || 'mzrdb_kv').replace(/[^A-Za-z0-9_]/g, '');
-  if (!safe) throw new TypeError('Invalid PostgreSQL table name.');
-
-  return safe;
-}
-
 function createPgPool(options) {
   if (options.pool || options.client) return { pool: options.pool || options.client, isExternal: true };
 
@@ -43,7 +36,7 @@ class PostgresDB extends AsyncBaseAdapter {
 
     this.pool = pool;
     this.isExternal = isExternal;
-    this.tableName = sanitizeTableName(options.tableName || options.schema || options.dbName || 'mzrdb_kv');
+    this.tableName = shared.sanitizeSqlIdentifier(options.tableName || options.schema || options.dbName || 'mzrdb_kv', 'mzrdb_kv');
     this._initialized = false;
     this._initPromise = null;
   }
@@ -91,18 +84,34 @@ class PostgresDB extends AsyncBaseAdapter {
 
     const parts = shared.splitSafeKey(key, this.seperator);
     const rootKey = parts[0];
-    const ttlMs = options && typeof options === 'object' ? options.ttl : undefined;
-    const expiresAt = ttlMs && Number.isFinite(ttlMs) && ttlMs > 0 ? Date.now() + Math.ceil(ttlMs) : null;
+    const hasTtl = options && typeof options === 'object' && options.ttl !== undefined && options.ttl !== null;
+    const keepTtl = Boolean(options && typeof options === 'object' && options.keepTtl);
+    const clonedData = shared.cloneValue(data);
 
-    let valueToStore = data;
+    let valueToStore = clonedData;
+    let expiresAt = null;
 
-    if (parts.length > 1) {
-      const existingRoot = await this._readRoot(rootKey, runner);
-      const rootObj = existingRoot && typeof existingRoot === 'object' ? existingRoot : {};
+    if (parts.length === 1) {
+      if (hasTtl) expiresAt = shared.resolveExpiresAt(options.ttl);
+      else if (keepTtl) {
+        const existingRow = await this._readRootRow(rootKey, runner);
 
-      shared.setNested(parts.slice(1).join(this.seperator), data, rootObj, this.seperator);
+        if (existingRow) expiresAt = existingRow.expiresAt;
+      };
+    } else {
+      const existingRow = await this._readRootRow(rootKey, runner);
+      const rootObj = existingRow && typeof existingRow.value === 'object' && existingRow.value !== null
+        ? existingRow.value
+        : {};
+
+      shared.setNested(parts.slice(1).join(this.seperator), clonedData, rootObj, this.seperator);
       valueToStore = rootObj;
+      expiresAt = hasTtl ? shared.resolveExpiresAt(options.ttl) : (existingRow ? existingRow.expiresAt : null);
     };
+
+    const payload = this.noBlankData && shared.isPlainObject(valueToStore)
+      ? shared.removeEmptyData(valueToStore)
+      : valueToStore;
 
     await this._query(
       `
@@ -111,14 +120,14 @@ class PostgresDB extends AsyncBaseAdapter {
         ON CONFLICT (key) DO UPDATE
         SET value = EXCLUDED.value, expires_at = EXCLUDED.expires_at
       `,
-      [rootKey, this._serialize(valueToStore), expiresAt],
+      [rootKey, this._serialize(payload), expiresAt],
       runner
     );
 
-    return data;
+    return shared.cloneValue(clonedData);
   }
 
-  async _readRoot(rootKey, runner = this.pool) {
+  async _readRootRow(rootKey, runner = this.pool) {
     const res = await this._query(
       `SELECT value, expires_at FROM "${this.tableName}" WHERE key = $1`,
       [rootKey],
@@ -131,10 +140,21 @@ class PostgresDB extends AsyncBaseAdapter {
     if (row.expires_at !== null && row.expires_at !== undefined && Number(row.expires_at) <= Date.now()) {
       await this._query(`DELETE FROM "${this.tableName}" WHERE key = $1`, [rootKey], runner);
 
+      this._emitExpire(rootKey);
+
       return undefined;
     };
 
-    return this._deserialize(row.value);
+    return {
+      value: this._deserialize(row.value),
+      expiresAt: row.expires_at !== null && row.expires_at !== undefined ? Number(row.expires_at) : null,
+    };
+  }
+
+  async _readRoot(rootKey, runner = this.pool) {
+    const row = await this._readRootRow(rootKey, runner);
+
+    return row ? row.value : undefined;
   }
 
   async get(key, runner = this.pool) {
@@ -143,8 +163,8 @@ class PostgresDB extends AsyncBaseAdapter {
     const parts = shared.splitSafeKey(key, this.seperator);
     const rootValue = await this._readRoot(parts[0], runner);
 
-    if (parts.length === 1) return rootValue;
-    return shared.getNested(rootValue, this.seperator, ...parts.slice(1));
+    if (parts.length === 1) return shared.cloneValue(rootValue);
+    return shared.cloneValue(shared.getNested(rootValue, this.seperator, ...parts.slice(1)));
   }
 
   async delete(key, runner = this.pool) {
@@ -157,14 +177,28 @@ class PostgresDB extends AsyncBaseAdapter {
       return Boolean(res && res.rowCount > 0);
     };
 
-    const rootObj = await this._readRoot(parts[0], runner);
-    if (!rootObj || typeof rootObj !== 'object') return false;
+    const existingRow = await this._readRootRow(parts[0], runner);
+    if (!existingRow || !existingRow.value || typeof existingRow.value !== 'object') return false;
 
+    const rootObj = existingRow.value;
     const removed = shared.removeNested(rootObj, parts.slice(1), this.seperator);
     if (!removed) return false;
 
-    if (shared.isPlainObject(rootObj) && Object.keys(rootObj).length === 0) await this._query(`DELETE FROM "${this.tableName}" WHERE key = $1`, [parts[0]], runner);
-    else await this.set(parts[0], rootObj, undefined, runner);
+    if (this.noBlankData) shared.removeEmptyData(rootObj);
+    if (shared.isPlainObject(rootObj) && Object.keys(rootObj).length === 0) {
+      await this._query(`DELETE FROM "${this.tableName}" WHERE key = $1`, [parts[0]], runner);
+    } else {
+      await this._query(
+        `
+          INSERT INTO "${this.tableName}" (key, value, expires_at)
+          VALUES ($1, $2, $3)
+          ON CONFLICT (key) DO UPDATE
+          SET value = EXCLUDED.value, expires_at = EXCLUDED.expires_at
+        `,
+        [parts[0], this._serialize(rootObj), existingRow.expiresAt],
+        runner
+      );
+    };
 
     return true;
   }
@@ -181,6 +215,8 @@ class PostgresDB extends AsyncBaseAdapter {
     const remaining = Number(row.expires_at) - Date.now();
     if (remaining <= 0) {
       await this.delete(parts[0]);
+
+      this._emitExpire(parts[0]);
 
       return 0;
     };
@@ -202,9 +238,17 @@ class PostgresDB extends AsyncBaseAdapter {
 
   async pruneExpired() {
     const res = await this._query(
-      `DELETE FROM "${this.tableName}" WHERE expires_at IS NOT NULL AND expires_at <= $1`,
+      `DELETE FROM "${this.tableName}" WHERE expires_at IS NOT NULL AND expires_at <= $1 RETURNING key`,
       [Date.now()]
     );
+
+    if (res && Array.isArray(res.rows) && res.rows.length > 0) {
+      for (const row of res.rows) {
+        if (row && row.key) this._emitExpire(row.key);
+      }
+
+      return res.rows.length;
+    };
 
     return res && typeof res.rowCount === 'number' ? res.rowCount : 0;
   }

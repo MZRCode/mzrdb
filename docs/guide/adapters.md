@@ -13,6 +13,10 @@ Switch storage formats without rewriting application queries.
 | `mongodb` | `mongoose` | MongoDB collection | Asynchronous (`await` required on all operations) |
 | `redisdb` | `ioredis` / `redis` | Redis keyspace | Asynchronous (`await` required), native `PX` TTL |
 | `postgresdb` | `pg` | PostgreSQL table | Asynchronous (`await` required), native SQL `transaction()` |
+| `mysqldb` | `mysql2` | MySQL / MariaDB table | Asynchronous (`await` required), native SQL `transaction()` & TTL |
+| `firebasedb` | `firebase-admin` | Firebase Realtime DB | Asynchronous (`await` required), metadata TTL & encryption |
+
+> Short adapter aliases (`json`, `yaml`, `bson`, `sqlite`, `memory`, `redis`, `postgres`, `mysql`, `firebase`, `mongo`) are also accepted by `adapter` and `setAdapter()`.
 
 ---
 
@@ -155,6 +159,45 @@ await db.transaction(async (tx) => {
   await tx.subtract('economy.alice', 100);
   await tx.add('economy.bob', 100);
 });
+await db.disconnect();
+```
+
+### 10. MySQL / MariaDB (`mysqldb`)
+Requires `npm install mysql2`. Auto-creates the key-value table with `expires_at` support and supports native SQL `transaction()` and AES-256-GCM encryption:
+
+```js
+const { createDatabase } = require('mzrdb');
+
+const db = createDatabase({
+  adapter: 'mysqldb',
+  host: 'localhost',
+  user: 'root',
+  password: process.env.MYSQL_PASSWORD,
+  database: 'app_db',
+  table: 'mzrdb_kv',
+});
+
+await db.transaction(async (tx) => {
+  await tx.subtract('economy.alice', 100);
+  await tx.add('economy.bob', 100);
+});
+await db.disconnect();
+```
+
+### 11. Firebase Realtime Database (`firebasedb`)
+Requires `npm install firebase-admin`. Safely encodes reserved Firebase key characters (`.`, `$`, `#`, `[`, `]`, `/`) and supports TTL metadata and optional encryption:
+
+```js
+const { createDatabase } = require('mzrdb');
+
+const db = createDatabase({
+  adapter: 'firebasedb',
+  databaseURL: 'https://your-project-default-rtdb.firebaseio.com',
+  serviceAccount: require('./service-account.json'),
+  path: 'mzrdb',
+});
+
+await db.set('users.123.name', 'Ada', { ttl: 60_000 });
 await db.disconnect();
 ```
 

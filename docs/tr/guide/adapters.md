@@ -13,6 +13,10 @@ Sorgu kodunuza dokunmadan depolama motorunu değiştirebilirsiniz.
 | `mongodb` | `mongoose` | Asenkron (`await`) | Çok sunuculu üretim ortamları |
 | `redisdb` | `ioredis` / `redis` | Asenkron (`await`) | Dağıtık önbellek ve hızlı key-value |
 | `postgresdb` | `pg` | Asenkron (`await`) | İlişkisel SQL ve bulut altyapıları |
+| `mysqldb` | `mysql2` | Asenkron (`await`) | MySQL / MariaDB tablosu, SQL `transaction()` ve TTL |
+| `firebasedb` | `firebase-admin` | Asenkron (`await`) | Firebase Realtime Database ve şifreli depolama |
+
+> `adapter` ve `setAdapter()` seçeneklerinde kısa takma adlar (`json`, `yaml`, `bson`, `sqlite`, `memory`, `redis`, `postgres`, `mysql`, `firebase`, `mongo`) da kabul edilir.
 
 ---
 
@@ -155,6 +159,45 @@ await db.transaction(async (tx) => {
   await tx.subtract('economy.ali', 100);
   await tx.add('economy.veli', 100);
 });
+await db.disconnect();
+```
+
+### 10. MySQL / MariaDB (`mysqldb`)
+`npm install mysql2` gerektirir. Tabloyu otomatik oluşturur, yerel SQL `transaction()`, `expires_at` TTL ve AES-256-GCM şifreleme destekler:
+
+```js
+const { createDatabase } = require('mzrdb');
+
+const db = createDatabase({
+  adapter: 'mysqldb',
+  host: 'localhost',
+  user: 'root',
+  password: process.env.MYSQL_PASSWORD,
+  database: 'app_db',
+  table: 'mzrdb_kv',
+});
+
+await db.transaction(async (tx) => {
+  await tx.subtract('economy.ali', 100);
+  await tx.add('economy.veli', 100);
+});
+await db.disconnect();
+```
+
+### 11. Firebase Realtime Database (`firebasedb`)
+`npm install firebase-admin` gerektirir. Firebase RTDB'deki özel karakterleri (`.`, `$`, `#`, `[`, `]`, `/`) güvenli biçimde kodlar; TTL meta verisi ve isteğe bağlı şifreleme destekler:
+
+```js
+const { createDatabase } = require('mzrdb');
+
+const db = createDatabase({
+  adapter: 'firebasedb',
+  databaseURL: 'https://your-project-default-rtdb.firebaseio.com',
+  serviceAccount: require('./service-account.json'),
+  path: 'mzrdb',
+});
+
+await db.set('users.123.name', 'Ada', { ttl: 60_000 });
 await db.disconnect();
 ```
 

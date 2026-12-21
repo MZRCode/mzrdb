@@ -7,7 +7,7 @@ Passed to [`createDatabase(options)`](/reference/api/configuration#createdatabas
 ### Core & Local Storage Options
 | Option | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `adapter` | `'jsondb' \| 'multifile-jsondb' \| 'sqlitedb' \| 'bsondb' \| 'yamldb' \| 'memorydb' \| 'redisdb' \| 'postgresdb' \| 'mongodb' \| CustomClass` | `'jsondb'` | Storage engine name or custom [`BaseAdapter`](/reference/api/migration-events#baseadapter) subclass. |
+| `adapter` | `'jsondb' \| 'multifile-jsondb' \| 'sqlitedb' \| 'bsondb' \| 'yamldb' \| 'memorydb' \| 'redisdb' \| 'postgresdb' \| 'mysqldb' \| 'firebasedb' \| 'mongodb' \| CustomClass` | `'jsondb'` | Storage engine name (short aliases like `'mysql'`, `'firebase'`, `'mongo'` also supported) or custom [`BaseAdapter`](/reference/api/migration-events#baseadapter) subclass. |
 | `folder` / `dbFolder` | `string` | `'mzrdb'` | Directory path for local files and backups. |
 | `file` / `dbName` | `string` | `'mzrdb'` | Base filename (without extension) or root table name. Pass `':memory:'` for in-memory `sqlitedb`. |
 | `separator` / `seperator` | `string` | `'.'` | Nested dot-notation path delimiter. |
@@ -19,23 +19,29 @@ Passed to [`createDatabase(options)`](/reference/api/configuration#createdatabas
 | `encryptionKey` | `string \| null` | `null` | Passphrase enabling AES-256-GCM encryption at rest on supported local adapters. |
 | `autoFlush` | `boolean` | `true` | `multifile-jsondb`: `true` flushes immediately on every write; `false` batches writes in RAM. |
 | `writeDelay` | `number` | `100` | `multifile-jsondb`: debounce delay in ms when `autoFlush: false`. |
+| `webPanel` | `boolean \| WebPanelOptions` | `false` | Starts the embedded Studio Web UI automatically during construction. |
+| `webPort` | `number` | `2229` | Port used by the embedded Web Panel. |
+| `webPanelOptions` | [`WebPanelOptions`](#webpaneloptions) | `{}` | Theme, auth, polling, and action flags for the embedded Web Panel. |
 
-### Remote Adapter Options (`mongodb`, `redisdb`, `postgresdb`)
+### Remote Adapter Options (`mongodb`, `redisdb`, `postgresdb`, `mysqldb`, `firebasedb`)
 | Option | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `url` / `connectionString` | `string` | — | Connection URI for MongoDB, Redis, or PostgreSQL. |
-| `schema` | `string \| null` | `'mzrdb'` | MongoDB Mongoose model / collection name. |
+| `url` / `connectionString` | `string` | — | Connection URI for MongoDB, Redis, PostgreSQL, MySQL, or Firebase (`databaseURL`). |
+| `schema` | `string \| null` | `'mzrdb'` | MongoDB Mongoose model name or SQL table fallback. |
 | `mongoOptions` | [`MongoOptions`](#mongooptions) | — | Explicit MongoDB configuration object. |
+| `mysqlOptions` | [`MySQLOptions`](#mysqloptions-and-firebaseoptions) | — | Explicit MySQL configuration object. |
+| `firebaseOptions` | [`FirebaseOptions`](#mysqloptions-and-firebaseoptions) | — | Explicit Firebase configuration object. |
 | `prefix` | `string` | `'mzrdb:'` | Key namespace prefix used by `redisdb`. |
-| `tableName` | `string` | `'mzrdb_kv'` | PostgreSQL table name (created automatically if missing). |
-| `host` | `string` | `'127.0.0.1'` | Redis or PostgreSQL hostname. |
-| `port` | `number` | `6379` / `5432` | Redis or PostgreSQL port. |
-| `user` | `string` | — | PostgreSQL username. |
-| `password` | `string` | — | Redis or PostgreSQL password. |
-| `db` / `database` | `number \| string` | `0` | Redis database index (`db`) or PostgreSQL database name (`database`). |
-| `ssl` | `boolean \| object` | — | PostgreSQL SSL configuration passed to `pg.Pool`. |
+| `table` / `tableName` | `string` | `'mzrdb_kv'` | PostgreSQL or MySQL table name (created automatically if missing). |
+| `host` | `string` | `'127.0.0.1'` / `'localhost'` | Redis, PostgreSQL, or MySQL hostname. |
+| `port` | `number` | `6379` / `5432` / `3306` | Redis, PostgreSQL, or MySQL port. |
+| `user` | `string` | — | PostgreSQL or MySQL username. |
+| `password` | `string` | — | Redis, PostgreSQL, or MySQL password. |
+| `db` / `database` | `number \| string` | `0` | Redis database index (`db`) or PostgreSQL/MySQL database name (`database`). |
+| `ssl` | `boolean \| object` | — | SSL configuration passed to `pg.Pool` or `mysql2` pool. |
 | `redisOptions` | `Record<string, any>` | `{}` | Additional options forwarded to `ioredis` or `redis`. |
-| `client` / `pool` | `any` | — | Inject an existing `ioredis`/`redis` client or `pg.Pool` instance. |
+| `client` / `pool` | `any` | — | Inject an existing `ioredis`/`redis` client, `pg.Pool`, or `mysql2` pool instance. |
+| `databaseURL` / `path` / `serviceAccount` | `string \| object` | — | Firebase RTDB URL, root node path (`'mzrdb'`), and service account credentials. |
 
 ```js
 const { createDatabase } = require('mzrdb');
@@ -60,11 +66,12 @@ Optional 3rd argument for [`set()`](/reference/api/key-value#set), [`update()`](
 
 | Property | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `ttl` | `number` | — | Positive duration in milliseconds before the key expires automatically. |
+| `ttl` | `number \| Date` | — | Positive duration in milliseconds or an expiration `Date` before the key expires automatically. |
 | `keepTtl` | `boolean` | `false` | Keeps the remaining expiration time when overwriting an existing key. |
 
 ```js
 db.set('cooldown.user_1', true, { ttl: 60_000 });
+db.set('session.token', 'abc', { ttl: new Date(Date.now() + 3600_000) });
 db.update('cooldown.user_1', () => false, { keepTtl: true });
 ```
 
@@ -125,6 +132,31 @@ const page2 = db.find('players', { active: true }, {
 | `schema` | `string \| null` | `'mzrdb'` | Mongoose model / collection name. |
 | `separator` / `seperator` | `string` | `'.'` | Nested key path separator. |
 | `connectionOptions` | `Record<string, any>` | `{}` | Extra options forwarded to `mongoose.connect()`. |
+
+---
+
+## `MySQLOptions` & `FirebaseOptions` {#mysqloptions-and-firebaseoptions}
+| Option | Type | Adapter | Description |
+| :--- | :--- | :--- | :--- |
+| `url` / `host` / `port` / `user` / `password` / `database` | `string \| number` | `mysqldb` | Standard `mysql2/promise` connection pool settings. |
+| `table` / `tableName` | `string` | `mysqldb` | Key-value table name (defaults to `'mzrdb_kv'`). |
+| `pool` / `client` / `waitForConnections` / `connectionLimit` | `any` | `mysqldb` | Existing pool or `mysql2` pool configuration. |
+| `databaseURL` / `url` | `string` | `firebasedb` | Firebase Realtime Database URL. |
+| `path` / `ref` / `basePath` | `string` | `firebasedb` | Base RTDB node path (defaults to `'mzrdb'`). |
+| `serviceAccount` / `credential` / `app` / `database` | `object` | `firebasedb` | `firebase-admin` credentials or existing database/app instance. |
+
+---
+
+## `WebPanelOptions` {#webpaneloptions}
+| Property | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `port` / `host` | `number \| string` | `2229` / `'127.0.0.1'` | Listen port and bind host for `db.setWebPanel()`. |
+| `title` | `string` | `'mzrdb Studio'` | Header and browser page title. |
+| `password` / `token` | `string \| null` | `null` | Enables login screen (`HttpOnly` HMAC cookie) and `Bearer` auth. |
+| `readonly` | `boolean` | `false` | Disables all write, import, and delete controls. |
+| `pollingInterval` | `number` | `1500` | Live events polling interval in milliseconds. |
+| `actions` | `{ import?: boolean; export?: boolean; deleteAll?: boolean }` | all `true` | Toggles Export, Import, and Delete All UI/API actions. |
+| `theme` | `{ primary?, background?, surface?, muted?, text? }` | — | Custom CSS color overrides for the panel UI. |
 
 ---
 

@@ -497,6 +497,11 @@ test('RedisDB adapter works end-to-end with mock Redis client', async () => {
   await db.set('user.1.name', 'Kaan');
   await db.add('user.1.coins', 100);
   await db.set('cooldown.1', true, { ttl: 5000 });
+  await db.set('user.2.name', 'Ada');
+  await db.set('ttlgroup.a', 1, { ttl: 3000 });
+  await db.set('ttlgroup.b', 2);
+
+  assert.equal(await db.ttl('ttlgroup'), 3000);
 
   assert.equal(await db.get('user.1.name'), 'Kaan');
   assert.equal(await db.get('user.1.coins'), 100);
@@ -590,6 +595,10 @@ test('PostgresDB adapter works end-to-end with mock Pool and SQL transactions', 
   const db = createDatabase({ adapter: 'postgresdb', pool: mockPool, tableName: 'kv_test' });
   await db.set('guild.1.prefix', '!');
   await db.set('temp', 'val', { ttl: 2000 });
+  await db.set('ttlpg.a', 1, { ttl: 5000 });
+  await db.set('ttlpg.b', 2);
+
+  assert.ok((await db.ttl('ttlpg')) > 0);
 
   assert.equal(await db.get('guild.1.prefix'), '!');
   assert.ok((await db.ttl('temp')) > 0);
@@ -604,4 +613,319 @@ test('PostgresDB adapter works end-to-end with mock Pool and SQL transactions', 
   }, /PG rollback/);
 
   assert.equal(await db.get('guild.1.prefix'), '!');
+});
+
+test('MySQLDB adapter works end-to-end with mock Pool, TTL, Date TTL, and SQL transactions', async () => {
+  const table = new Map();
+  let snapshot = null;
+  const expiredEvents = [];
+
+  const conn = {
+    async query(sql, params = []) {
+      const norm = sql.trim().replace(/\s+/g, ' ');
+      if (norm.startsWith('CREATE TABLE') || norm === 'SELECT 1') return [[], []];
+
+      if (norm.startsWith('INSERT INTO')) {
+        table.set(params[0], { key: params[0], value: params[1], expires_at: params[2] });
+
+        return [{ affectedRows: 1 }, []];
+      };
+
+      if (norm.startsWith('SELECT `value`, `expires_at`')) {
+        const row = table.get(params[0]);
+
+        return [row ? [row] : [], []];
+      };
+
+      if (norm.startsWith('SELECT `expires_at`')) {
+        const row = table.get(params[0]);
+
+        return [row ? [{ expires_at: row.expires_at }] : [], []];
+      };
+
+      if (norm.startsWith('SELECT `key`, `value`')) return [[...table.values()], []];
+
+      if (norm.startsWith('SELECT `key` FROM') && norm.includes('expires_at <=')) {
+        const rows = [];
+
+        for (const [k, v] of table.entries()) {
+          if (v.expires_at !== null && v.expires_at <= params[0]) rows.push({ key: k });
+        }
+
+        return [rows, []];
+      };
+
+      if (norm.startsWith('UPDATE')) {
+        const row = table.get(params[0]);
+        if (row && row.expires_at !== null) {
+          row.expires_at = null;
+
+          return [{ affectedRows: 1 }, []];
+        };
+
+        return [{ affectedRows: 0 }, []];
+      };
+
+      if (norm.startsWith('DELETE FROM') && norm.includes('WHERE `key` = ?')) {
+        const deleted = table.delete(params[0]);
+
+        return [{ affectedRows: deleted ? 1 : 0 }, []];
+      };
+
+      if (norm.startsWith('DELETE FROM') && norm.includes('expires_at <=')) {
+        let count = 0;
+
+        for (const [k, v] of table.entries()) {
+          if (v.expires_at !== null && v.expires_at <= params[0]) {
+            table.delete(k);
+
+            count += 1;
+          };
+        }
+
+        return [{ affectedRows: count }, []];
+      };
+
+      if (norm.startsWith('DELETE FROM')) {
+        const n = table.size;
+
+        table.clear();
+
+        return [{ affectedRows: n }, []];
+      };
+
+      throw new Error(`Unexpected mock MySQL: ${norm}`);
+    },
+    async beginTransaction() {
+      snapshot = new Map([...table.entries()].map(([k, v]) => [k, { ...v }]));
+    },
+    async commit() {
+      snapshot = null;
+    },
+    async rollback() {
+      if (snapshot) {
+        table.clear();
+
+        for (const [k, v] of snapshot.entries()) table.set(k, v);
+      };
+
+      snapshot = null;
+    },
+    release() { },
+  };
+
+  const mockPool = {
+    query: conn.query,
+    async getConnection() { return conn; },
+  };
+
+  const db = createDatabase({ adapter: 'mysqldb', pool: mockPool, table: 'kv_mysql', encryptionKey: 'mysql-secret' });
+
+  db.on('expire', (ev) => expiredEvents.push(ev.key));
+
+  await db.set('users.1', { name: 'Ada' }, { ttl: 4000 });
+  await db.set('users.2', { name: 'Grace' });
+  assert.ok((await db.ttl('users')) > 0);
+  assert.equal((await db.get('users.1')).name, 'Ada');
+  assert.equal((await db.get('users.2')).name, 'Grace');
+
+  await db.set('past', 'gone', { ttl: new Date(Date.now() - 50) });
+  assert.equal(await db.get('past'), undefined);
+  assert.ok(expiredEvents.includes('past'));
+
+  await db.set('items', [{ id: 1 }, { id: 2 }]);
+  assert.deepEqual(await db.unpush('items', { id: 1 }), [{ id: 2 }]);
+
+  await assert.rejects(async () => {
+    await db.transaction(async (tx) => {
+      await tx.set('users.1.name', 'Changed');
+
+      throw new Error('MySQL rollback');
+    });
+  }, /MySQL rollback/);
+
+  assert.equal(await db.get('users.1.name'), 'Ada');
+});
+
+test('FirebaseDB adapter works end-to-end with mock RTDB, dotted keys, TTL, and encryption', async () => {
+  const store = new Map();
+  const expiredEvents = [];
+
+  function setAtPath(fullPath, val) {
+    const parts = fullPath.split('/');
+    const base = parts[0];
+    if (!store.has(base)) store.set(base, {});
+
+    if (parts.length === 1) {
+      store.set(base, structuredClone(val));
+
+      return;
+    };
+
+    const root = store.get(base);
+
+    root[parts.slice(1).join('/')] = structuredClone(val);
+  }
+
+  function getAtPath(fullPath) {
+    const parts = fullPath.split('/');
+    const base = parts[0];
+    if (!store.has(base)) return null;
+
+    const root = store.get(base);
+    if (parts.length === 1) return Object.keys(root).length > 0 ? structuredClone(root) : null;
+
+    const key = parts.slice(1).join('/');
+
+    return Object.prototype.hasOwnProperty.call(root, key) ? structuredClone(root[key]) : null;
+  }
+
+  function removeAtPath(fullPath) {
+    const parts = fullPath.split('/');
+    const base = parts[0];
+    if (!store.has(base)) return;
+
+    if (parts.length === 1) {
+      store.delete(base);
+
+      return;
+    };
+
+    delete store.get(base)[parts.slice(1).join('/')];
+  }
+
+  const mockDatabase = {
+    ref(pathStr) {
+      return {
+        async once() {
+          const val = getAtPath(pathStr);
+
+          return {
+            exists: () => val !== null && val !== undefined,
+            val: () => val,
+          };
+        },
+        async set(val) {
+          setAtPath(pathStr, val);
+        },
+        async remove() {
+          removeAtPath(pathStr);
+        },
+      };
+    },
+  };
+
+  const db = createDatabase({
+    adapter: 'firebasedb',
+    database: mockDatabase,
+    path: 'app_data',
+    encryptionKey: 'fb-secret',
+  });
+
+  db.on('expire', (ev) => expiredEvents.push(ev.key));
+
+  await db.set('users.1.name', 'Ada');
+  await db.set('session.token', 'xyz', { ttl: new Date(Date.now() - 25) });
+
+  assert.equal(await db.get('users.1.name'), 'Ada');
+  assert.equal(await db.get('session.token'), undefined);
+  assert.ok(expiredEvents.includes('session.token'));
+
+  await db.set('keepme', 123, { ttl: 5000 });
+  assert.ok((await db.ttl('keepme')) > 0);
+  assert.equal(await db.persist('keepme'), true);
+  assert.equal(await db.ttl('keepme'), null);
+});
+
+test('Scoped path(), *Async, Date TTL, expire event, deep clone, event consistency, migrations, and moveFromMongo', async () => {
+  const dir = makeTempDir();
+
+  try {
+    const mem = createDatabase({ adapter: 'memorydb' });
+    const events = [];
+
+    mem.on('set', (e) => events.push(['set', e.key]));
+    mem.on('delete', (e) => events.push(['delete', e.key]));
+    mem.on('expire', (e) => events.push(['expire', e.key]));
+
+    // Deep clone isolation
+    const original = { nested: { coins: 10 } };
+
+    mem.set('player', original);
+    original.nested.coins = 9999;
+    assert.equal(mem.get('player.nested.coins'), 10);
+
+    const fetched = mem.get('player');
+
+    fetched.nested.coins = 8888;
+    assert.equal(mem.get('player.nested.coins'), 10);
+
+    // MultiFileJsonDB deep clone isolation
+    const multi = createDatabase({ adapter: 'multifile-jsondb', folder: dir, file: 'clone' });
+
+    multi.set('users.u1', { xp: 42 });
+    const u1 = multi.get('users.u1');
+
+    u1.xp = 0;
+    assert.equal(multi.get('users.u1.xp'), 42);
+    assert.deepEqual(multi.all('users'), { u1: { xp: 42 } });
+    multi.close();
+
+    // Scoped path() + *Async + db.all(key)
+    const users = mem.path('users');
+    const admins = users.path('admins');
+
+    await admins.setAsync('1.name', 'Ada');
+    assert.equal(await mem.getAsync('users.admins.1.name'), 'Ada');
+    assert.deepEqual(users.all('keys'), ['admins']);
+    assert.deepEqual(mem.all('users'), { admins: { 1: { name: 'Ada' } } });
+    assert.deepEqual(await mem.allAsync('users.admins'), { 1: { name: 'Ada' } });
+    assert.deepEqual(users.getMany(['admins.1.name']), { 'admins.1.name': 'Ada' });
+
+    // add / subtract / push / unpush events
+    mem.set('score', 5);
+    mem.add('score', 5);
+    mem.subtract('score', 10); // deletes key when <= 0
+    mem.push('arr', { id: 1 });
+    mem.unpush('arr', { id: 1 });
+
+    assert.ok(events.some(([t, k]) => t === 'set' && k === 'score'));
+    assert.ok(events.some(([t, k]) => t === 'delete' && k === 'score'));
+    assert.ok(events.some(([t, k]) => t === 'set' && k === 'arr'));
+
+    // Date TTL + expire event
+    mem.set('ephemeral', 'bye', { ttl: new Date(Date.now() - 10) });
+    assert.equal(mem.get('ephemeral'), undefined);
+    assert.ok(events.some(([t, k]) => t === 'expire' && k === 'ephemeral'));
+
+    // Migrations + moveFromMongo
+    mem.registerMigration('v1-rename', async (database) => {
+      const val = await database.getAsync('users.admins.1.name');
+
+      await database.setAsync('migratedName', val);
+    });
+
+    await mem.migrate();
+    assert.equal(mem.get('migratedName'), 'Ada');
+
+    await mem.moveFromMongo([
+      { key: 'fromMongoA', value: 1 },
+      { key: 'fromMongoB', value: { ok: true } },
+    ]);
+
+    assert.equal(mem.get('fromMongoA'), 1);
+    assert.deepEqual(mem.get('fromMongoB'), { ok: true });
+
+    // ESM new named exports
+    const esmUrl = pathToFileURL(path.resolve(__dirname, '../file/index.mjs')).href;
+    const mod = await import(esmUrl);
+
+    assert.equal(typeof mod.setWebPanel, 'function');
+    assert.equal(typeof mod.path, 'function');
+    assert.equal(typeof mod.getAsync, 'function');
+    assert.equal(typeof mod.registerMigration, 'function');
+    assert.equal(typeof mod.moveFromMongo, 'function');
+  } finally {
+    cleanupDir(dir);
+  }
 });

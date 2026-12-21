@@ -1,5 +1,5 @@
 # Sorgular ve Taramalar
-MongoDB tarzı dizi filtreleme, eşleşenleri güncelleme/silme ve anahtar tarama yardımcıları.
+MongoDB tarzı dizi filtreleme, eşleşenleri güncelleme/silme ve anahtar tarama yardımcıları. Tüm metotların `*Async` karşılıkları (`findAsync`, `findOneAsync`, `allAsync`, `deleteAllAsync`, `startsWithAsync` vb.) mevcuttur ve güncelleme/silme yapan `find*` yardımcıları `'set'` olayı yayınlar.
 
 ## `find(key, query, options?)` <Badge type="tip" text="MongoDB Tarzı" /> {#find}
 ```ts
@@ -103,22 +103,24 @@ const removed = db.findOneAndDelete('players', { id: '101' });
 
 ---
 
-## `all(mode?)` <Badge type="info" text="Takma adlar: getAll, fetchAll" /> {#all}
+## `all(modeOrKey?)` <Badge type="info" text="Takma adlar: getAll, fetchAll" /> {#all}
 ```ts
-all(mode?: 'all' | 'object' | 'keys' | 'values'): any
+all(modeOrKey?: 'all' | 'object' | 'keys' | 'values' | string): any
 ```
 
-Süresi dolmamış tüm kayıtları seçilen biçimde döndürür. `multifile-jsondb` adaptöründe tüm tablo dosyalarını otomatik birleştirir.
+Süresi dolmamış tüm kayıtları seçilen biçimde döndürür veya `'users'` / `'users.admins'` gibi bir anahtar verildiğinde doğrudan o anahtarın alt ağacını/tablosunu getirir. `multifile-jsondb` adaptöründe tüm tablo dosyalarını otomatik birleştirir.
 
-| `mode` | Dönüş Biçimi |
+| `modeOrKey` | Dönüş Biçimi |
 | :--- | :--- |
 | `'all'` *(varsayılan)* | Düz nesne `{ key: value }` |
 | `'object'` | `[anahtar, değer]` ikililerinden oluşan dizi |
 | `'keys'` | Anahtar adları dizisi `string[]` |
 | `'values'` | Değerler dizisi `DataValue[]` |
+| `'<anahtar>'` *(örn. `'users'`)* | İlgili anahtarın değeri veya alt ağacı (yoksa `undefined`) |
 
 ```js
 const allKeys = db.all('keys');
+const users = db.all('users');
 const snapshot = db.all();
 ```
 

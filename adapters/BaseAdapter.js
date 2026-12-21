@@ -2,18 +2,6 @@
 
 const shared = require('../functions/shared');
 
-function deepEqual(a, b) {
-  if (a === b) return true;
-  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
-  if (Array.isArray(a) !== Array.isArray(b)) return false;
-
-  const keysA = Object.keys(a);
-  const keysB = Object.keys(b);
-  if (keysA.length !== keysB.length) return false;
-
-  return keysA.every((k) => Object.prototype.hasOwnProperty.call(b, k) && deepEqual(a[k], b[k]));
-}
-
 /**
  * Shared base class for synchronous/local mzrdb adapters and custom user adapters.
  * Subclasses implement low-level storage primitives (`_readAll`, `_writeKey`, `_readKey`, `_deleteKey`, `_clearAll`)
@@ -29,6 +17,7 @@ class BaseAdapter {
     this.message = options.message || { errors: {} };
     this.encryptionKey = options.encryptionKey || null;
     this.ttlStore = options.ttlStore || null;
+    this._onExpire = typeof options.onExpire === 'function' ? options.onExpire : null;
   }
 
   _err(key, fallback) {
@@ -38,7 +27,11 @@ class BaseAdapter {
   _pruneTtl(targetKey = null) {
     if (!this.ttlStore || this.ttlStore.entries.size === 0) return 0;
 
-    return this.ttlStore.prune((expiredKey) => this._deleteRaw(expiredKey), targetKey, this.seperator);
+    return this.ttlStore.prune((expiredKey) => {
+      this._deleteRaw(expiredKey);
+
+      if (this._onExpire) this._onExpire(expiredKey);
+    }, targetKey, this.seperator);
   }
 
   _applyTtlOption(key, options) {
@@ -205,7 +198,7 @@ class BaseAdapter {
 
     const current = this.get(key);
     const arr = Array.isArray(current) ? current : [];
-    const filtered = arr.filter((item) => !deepEqual(item, data));
+    const filtered = arr.filter((item) => !shared.deepEqual(item, data));
 
     return this.set(key, filtered);
   }
@@ -297,7 +290,11 @@ class BaseAdapter {
     if (!this.ttlStore) return null;
 
     const remaining = this.ttlStore.getRemaining(key);
-    if (remaining === 0) this._deleteRaw(key);
+    if (remaining === 0) {
+      this._deleteRaw(key);
+
+      if (this._onExpire) this._onExpire(key);
+    };
 
     return remaining;
   }

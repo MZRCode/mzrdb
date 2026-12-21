@@ -8,7 +8,7 @@
 
 **Lightweight, multi-adapter Node.js & TypeScript database module.**
 
-Store data in single-file JSON, table-split Multi-file JSON (`multifile-jsondb`), zero-dependency SQLite (`sqlitedb`), BSON, YAML, In-Memory, Redis, PostgreSQL, or MongoDB - with **a single unified interface**.
+Store data in single-file JSON, table-split Multi-file JSON (`multifile-jsondb`), zero-dependency SQLite (`sqlitedb`), BSON, YAML, In-Memory, Redis, PostgreSQL, MySQL, Firebase, or MongoDB - with **a single unified interface**.
 
 <p>
   <a href="https://www.npmjs.com/package/mzrdb"><img src="https://img.shields.io/npm/dt/mzrdb?style=for-the-badge" alt="Total Downloads" /></a>
@@ -33,7 +33,7 @@ Store data in single-file JSON, table-split Multi-file JSON (`multifile-jsondb`)
 
 ---
 
-**mzrdb** is a zero-build, multi-adapter embedded and cloud database library for Node.js (`>=18`) and TypeScript. It solves the single-file JSON bottleneck with **`multifile-jsondb`** (splitting top-level objects into separate atomic table files) and **`sqlitedb`** (using Node.js built-in `node:sqlite`), while keeping seamless compatibility with single-file JSON, BSON, YAML, Memory, Redis, PostgreSQL, and MongoDB.
+**mzrdb** is a zero-build, multi-adapter embedded and cloud database library for Node.js (`>=18`) and TypeScript. It solves the single-file JSON bottleneck with **`multifile-jsondb`** (splitting top-level objects into separate atomic table files) and **`sqlitedb`** (using Node.js built-in `node:sqlite`), while keeping seamless compatibility with single-file JSON, BSON, YAML, Memory, Redis, PostgreSQL, MySQL, Firebase, and MongoDB.
 
 ## Table of Contents
 - [Installation](#installation)
@@ -61,6 +61,8 @@ Optional peer dependencies (install only what you use):
 npm install mongoose       # Only for 'mongodb' adapter
 npm install ioredis        # Only for 'redisdb' adapter (or 'redis')
 npm install pg             # Only for 'postgresdb' adapter
+npm install mysql2         # Only for 'mysqldb' adapter
+npm install firebase-admin # Only for 'firebasedb' adapter
 npm install bson           # Only for 'bsondb' adapter
 npm install yaml           # Only for 'yamldb' adapter
 npm install better-sqlite3 # Only for 'sqlitedb' on Node.js < 22.5 (built-in on Node 22.5+)
@@ -134,6 +136,8 @@ const user = db.get<UserProfile>('users.123');
 | **`mongodb`** | MongoDB via Mongoose | `mongoose` | Async (`await`) | Query parity | Multi-server / distributed production workloads |
 | **`redisdb`** | Redis keyspace | `ioredis` / `redis` | Async (`await`) | Native `PX` TTL + encryption | Distributed cache, sessions, rate limiting |
 | **`postgresdb`** | PostgreSQL table | `pg` | Async (`await`) | Native SQL `transaction()` + TTL | Relational / cloud SQL persistence |
+| **`mysqldb`** | MySQL / MariaDB table | `mysql2` | Async (`await`) | Native SQL `transaction()` + TTL | Relational MySQL / MariaDB persistence |
+| **`firebasedb`** | Firebase Realtime DB | `firebase-admin` | Async (`await`) | Yes (metadata TTL + encryption) | Serverless / Firebase RTDB backends |
 | **Custom** | User-defined (`BaseAdapter`) | Optional | Sync / Async | Customizable | Cloudflare KV, DynamoDB, custom backends |
 
 ---
@@ -141,7 +145,7 @@ const user = db.get<UserProfile>('users.123');
 ## mzrdb vs Alternatives
 | Feature | **mzrdb** | `quick.db` | `lowdb` | `enmap` |
 | :--- | :--- | :--- | :--- | :--- |
-| **Multiple backends behind one API** | 9 built-in + custom plugins | SQLite only | JSON / adapter DIY | SQLite only |
+| **Multiple backends behind one API** | 11 built-in + custom plugins | SQLite only | JSON / adapter DIY | SQLite only |
 | **Table-split multi-file JSON** | Built-in (`multifile-jsondb`) | No | No | No |
 | **Zero native C++ build tools** | Yes (`jsondb`, `multifile`, Node `sqlitedb`) | Requires SQLite bindings | Yes | Requires `better-sqlite3` |
 | **MongoDB adapter included** | Yes (`mongodb`) | No | No | No |
@@ -174,15 +178,16 @@ Measured on **Node.js v26.13.0** (`linux x64`) with `node benchmarks/run.js` (5,
 
 ## Key Features
 - **Isolated Instances + Singleton Compatibility:** Use `createDatabase(options)` or `new MZRdb(options)` alongside classic `require('mzrdb')`.
-- **9 Built-in Adapters + Custom Plugins:** `jsondb`, `multifile-jsondb`, `sqlitedb`, `memorydb`, `bsondb`, `yamldb`, `mongodb`, `redisdb`, `postgresdb`, plus `BaseAdapter` / `registerAdapter()`.
-- **Atomic `transaction(fn)`:** Native SQL `BEGIN/COMMIT/ROLLBACK` on `sqlitedb` & `postgresdb` and snapshot rollback on local/memory adapters.
-- **Safe Falsy Storage:** Properly stores `0`, `false`, and `""` (empty strings stripped only when `setNoBlankData(true)` is enabled).
-- **TTL (Auto-Expiration):** `db.set('cooldown.123', true, { ttl: 60000 })`, `db.ttl(key)`, `db.persist(key)`, `db.pruneExpired()`.
+- **11 Built-in Adapters + Custom Plugins:** `jsondb`, `multifile-jsondb`, `sqlitedb`, `memorydb`, `bsondb`, `yamldb`, `mongodb`, `redisdb`, `postgresdb`, `mysqldb`, `firebasedb`, plus `BaseAdapter` / `registerAdapter()`.
+- **Scoped Sub-DB Paths (`db.path`) & `*Async` Methods:** Isolate namespaces with `const users = db.path('users')` and use `setAsync`/`getAsync` across any adapter.
+- **Atomic `transaction(fn)`:** Native SQL `BEGIN/COMMIT/ROLLBACK` on `sqlitedb`, `postgresdb`, & `mysqldb` and snapshot rollback on local/memory adapters.
+- **Safe Falsy Storage & Deep Cloned Reads:** Properly stores `0`, `false`, and `""` and isolates in-memory reads against caller mutation.
+- **TTL (Auto-Expiration):** `db.set('cooldown.123', true, { ttl: 60000 })` (supports ms or `Date`), `db.ttl(key)`, `db.persist(key)`, `db.pruneExpired()`.
 - **AES-256-GCM Encryption:** Pass `encryptionKey` to encrypt stored data transparently.
 - **Rich Query Engine:** Filter array collections with `$eq`, `$ne`, `$gt`, `$gte`, `$lt`, `$lte`, `$in`, `$nin`, `$includes`, `$regex`, `$exists`, or callback predicates, plus `{ sort, limit, skip }`.
-- **Batch Operations & Helpers:** `setMany()`, `getMany()`, `deleteMany()`, `ensure()`, `update()`.
-- **Events:** Listen to `db.on('set', ...)`, `db.on('delete', ...)`, `db.on('clear', ...)`.
-- **Local Studio Web UI & MCP Server:** Inspect and edit data visually via `npx mzrdb studio` or connect AI coding tools via `npx mzrdb mcp`.
+- **Batch Operations & Helpers:** `setMany()`, `getMany()`, `deleteMany()`, `ensure()`, `update()`, `registerMigration()`.
+- **Events:** Listen to `db.on('set', ...)`, `db.on('delete', ...)`, `db.on('expire', ...)`, `db.on('clear', ...)`.
+- **Embedded Web Panel, Studio UI & MCP Server:** Launch in-process with `db.setWebPanel(true, 2229, { password })`, visually inspect via `npx mzrdb studio`, or connect AI tools via `npx mzrdb mcp`.
 - **Multi-Language Error Messages:** `en`, `tr`, `es`, `de`, `pt` (disable Discord link in production with `showSupportLink: false`).
 - **Security Hardened:** Blocks `__proto__`, `constructor`, `prototype` key pollution and `../` path traversal.
 
@@ -244,6 +249,7 @@ db.findOneAndDelete('players', { name: 'Bob' });
 
 // Key search & read all
 db.all(); // Full key-value object
+db.all('users'); // Fetch only the 'users' key/table subtree
 db.all('keys'); // ['user', 'config', ...]
 db.all('values'); // [...]
 db.all('object'); // [['user', {...}], ...]
@@ -257,7 +263,7 @@ db.loadBackup('./mzrdb-backup');
 db.length('object'); // Key/table count
 db.ping; // { read: "0ms", write: "1ms", average: "0.5ms" }
 db.size; // "1.24 Kb"
-db.version; // "2.0.1"
+db.version; // "2.1.0"
 ```
 
 ### MongoDB Adapter (`async/await`)

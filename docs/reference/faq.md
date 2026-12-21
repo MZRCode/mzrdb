@@ -14,3 +14,6 @@ Pass `adapter: 'mongodb'` and your `url` to `createDatabase()`, then `await` you
 
 ### Can I remove Discord links from validation errors?
 Yes. Pass `showSupportLink: false` in `createDatabase({ showSupportLink: false })` or call `db.setShowSupportLink(false)`.
+
+### Does `mzrdb` support MySQL, Firebase, scoped namespaces, and an embedded web panel?
+Yes. Use `adapter: 'mysqldb'` (`mysql2`) or `adapter: 'firebasedb'` (`firebase-admin`), scope prefixes with `db.path('users')`, and open the built-in admin panel directly from your app with `db.setWebPanel(true, 2229, { password })`.

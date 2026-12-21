@@ -58,8 +58,24 @@ function buildDb(flags) {
     separator: typeof flags.separator === 'string' ? flags.separator : '.',
     readable: flags.readable === true || flags.readable === 'true',
     encryptionKey: typeof flags.key === 'string' ? flags.key : undefined,
+    url: typeof flags.url === 'string' ? flags.url : undefined,
+    tableName: typeof flags.table === 'string' ? flags.table : undefined,
     showSupportLink: false,
   });
+}
+
+function normalizeExportData(raw) {
+  if (Array.isArray(raw)) {
+    const out = {};
+
+    for (const item of raw) {
+      if (item && item.key !== undefined) out[item.key] = item.value;
+    }
+
+    return out;
+  };
+
+  return raw;
 }
 
 function printHelp() {
@@ -82,21 +98,25 @@ Commands:
   mcp                      Start read-only stdio MCP server for AI agents (--write to allow edits)
 
 Options:
-  --adapter <name>         jsondb | multifile-jsondb | sqlitedb | bsondb | yamldb | memorydb
+  --adapter <name>         jsondb | multifile-jsondb | sqlitedb | bsondb | yamldb | memorydb | redisdb | postgresdb | mysqldb | firebasedb | mongodb
   --folder <dir>           Database folder (default: mzrdb)
   --file <name>            Database filename (default: mzrdb)
   --separator <char>       Key separator (default: .)
+  --url <uri>              Connection URL for remote adapters (redis/postgres/mysql/mongo/firebase)
+  --table <name>           Table/collection name for SQL or MongoDB adapters
   --readable               Pretty-print JSON/YAML output
   --key <secret>           Encryption key (AES-256-GCM)
   --ttl <ms>               Time-to-live in milliseconds for 'set'
   --source <path>          Source JSON file path for 'migrate'
   --port <number>          Port for 'studio' web UI (default: 4545)
+  --host <addr>            Bind host for 'studio' web UI (default: 127.0.0.1)
+  --password <secret>      Optional login password for 'studio' web UI
   --readonly               Disable edits in 'studio' web UI
   --write                  Enable write tools in 'mcp' mode
 `);
 }
 
-function main() {
+async function main() {
   const { positionals, flags } = parseArgs(process.argv.slice(2));
   const command = positionals[0];
 
@@ -115,7 +135,11 @@ function main() {
       file: typeof flags.file === 'string' ? flags.file : 'mzrdb',
       separator: typeof flags.separator === 'string' ? flags.separator : '.',
       encryptionKey: typeof flags.key === 'string' ? flags.key : undefined,
+      url: typeof flags.url === 'string' ? flags.url : undefined,
+      tableName: typeof flags.table === 'string' ? flags.table : undefined,
       port: flags.port !== undefined ? Number(flags.port) : 4545,
+      host: typeof flags.host === 'string' ? flags.host : undefined,
+      password: typeof flags.password === 'string' ? flags.password : undefined,
       readonly: flags.readonly === true,
     });
 
@@ -131,6 +155,8 @@ function main() {
       file: typeof flags.file === 'string' ? flags.file : 'mzrdb',
       separator: typeof flags.separator === 'string' ? flags.separator : '.',
       encryptionKey: typeof flags.key === 'string' ? flags.key : undefined,
+      url: typeof flags.url === 'string' ? flags.url : undefined,
+      tableName: typeof flags.table === 'string' ? flags.table : undefined,
       allowWrite: flags.write === true,
     });
 
@@ -148,17 +174,22 @@ function main() {
           folder: flags.folder || 'mzrdb',
           file: flags.file || 'mzrdb',
           size: db.size,
-          objects: db.length('object'),
+          objects: await db.length('object'),
         };
 
-        if ((flags.adapter || 'jsondb') === 'multifile-jsondb') info.tables = db.tables();
+        if ((flags.adapter || 'jsondb') === 'multifile-jsondb') info.tables = await db.tables();
         console.log(JSON.stringify(info, null, 2));
 
         break;
       }
       case 'tables': {
         const multiDb = buildDb({ ...flags, adapter: 'multifile-jsondb' });
-        console.log(JSON.stringify(multiDb.tables(), null, 2));
+
+        try {
+          console.log(JSON.stringify(await multiDb.tables(), null, 2));
+        } finally {
+          await multiDb.close();
+        }
 
         break;
       }
@@ -166,7 +197,7 @@ function main() {
         const key = positionals[1];
         if (!key) throw new Error('Usage: mzrdb get <key>');
 
-        const value = db.get(key);
+        const value = await db.get(key);
         console.log(value === undefined ? 'undefined' : JSON.stringify(value, null, 2));
 
         break;
@@ -179,7 +210,7 @@ function main() {
 
         const parsed = parseJsonOrString(rawVal);
         const ttl = flags.ttl !== undefined ? Number(flags.ttl) : undefined;
-        const result = db.set(key, parsed, ttl ? { ttl } : undefined);
+        const result = await db.set(key, parsed, ttl ? { ttl } : undefined);
 
         console.log(JSON.stringify(result, null, 2));
 
@@ -190,7 +221,7 @@ function main() {
         const key = positionals[1];
         if (!key) throw new Error('Usage: mzrdb delete <key>');
 
-        console.log(JSON.stringify({ deleted: db.delete(key) }));
+        console.log(JSON.stringify({ deleted: await db.delete(key) }));
 
         break;
       }
@@ -201,7 +232,7 @@ function main() {
         if (!key || !rawQuery) throw new Error('Usage: mzrdb find <key> <jsonQuery>');
 
         const query = JSON.parse(rawQuery);
-        console.log(JSON.stringify(db.find(key, query), null, 2));
+        console.log(JSON.stringify(await db.find(key, query), null, 2));
 
         break;
       }
@@ -209,7 +240,11 @@ function main() {
         const multiDb = buildDb({ ...flags, adapter: 'multifile-jsondb' });
         const source = typeof flags.source === 'string' ? flags.source : positionals[1];
 
-        multiDb.migrate(source);
+        try {
+          await multiDb.migrate(source);
+        } finally {
+          await multiDb.close();
+        }
 
         break;
       }
@@ -217,7 +252,7 @@ function main() {
         const dest = positionals[1];
         if (!dest) throw new Error('Usage: mzrdb backup <dest>');
 
-        console.log(JSON.stringify({ ok: db.backup(dest) }));
+        console.log(JSON.stringify({ ok: await db.backup(dest) }));
 
         break;
       }
@@ -226,7 +261,8 @@ function main() {
         if (!dest) throw new Error('Usage: mzrdb export <file>');
 
         const resolved = path.resolve(dest.endsWith('.json') ? dest : `${dest}.json`);
-        fs.writeFileSync(resolved, JSON.stringify(db.all(), null, 2), 'utf8');
+        const exported = normalizeExportData(await db.all());
+        fs.writeFileSync(resolved, JSON.stringify(exported, null, 2), 'utf8');
 
         console.log(JSON.stringify({ ok: true, path: resolved }));
 
@@ -239,18 +275,16 @@ function main() {
         process.exitCode = 1;
     }
   } finally {
-    db.close();
+    await db.close();
   }
 }
 
 if (require.main === module) {
-  try {
-    main();
-  } catch (err) {
+  main().catch((err) => {
     console.error(`[mzrdb CLI error] ${err.message}`);
 
     process.exitCode = 1;
-  }
+  });
 };
 
 module.exports = { parseArgs, parseJsonOrString };

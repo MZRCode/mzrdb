@@ -1,12 +1,12 @@
 # mzrdb
-> Lightweight, multi-adapter Node.js and TypeScript database module supporting single-file JSON, table-split Multi-file JSON (`multifile-jsondb`), zero-build SQLite (`sqlitedb`), BSON, YAML, Memory, and MongoDB with a single unified interface.
+> Lightweight, multi-adapter Node.js and TypeScript database module supporting single-file JSON, table-split Multi-file JSON (`multifile-jsondb`), zero-build SQLite (`sqlitedb`), BSON, YAML, Memory, Redis, PostgreSQL, MySQL, Firebase, and MongoDB with a single unified interface.
 
 ## Quick Facts
 - Package: `mzrdb` (`npm install mzrdb`)
 - Runtime: Node.js `>=18.0.0` (CJS `require('mzrdb')` and ESM `import { createDatabase } from 'mzrdb'`)
 - Zero required dependencies for `jsondb`, `multifile-jsondb`, `memorydb`, and Node 22.5+ `sqlitedb`
-- Optional peer dependencies: `mongoose` (`mongodb`), `bson` (`bsondb`), `yaml` (`yamldb`), `better-sqlite3` (Node <22.5 `sqlitedb`)
-- Key capabilities: dot-notation nested paths, table-split atomic writes, non-Latin filename normalization, TTL expiration, AES-256-GCM encryption, query operators (`$gt`, `$lt`, `$in`, `$regex`, callback, `sort`, `limit`, `skip`), custom adapters (`BaseAdapter`), CLI & stdio MCP server (`npx mzrdb mcp`).
+- Optional peer dependencies: `mongoose` (`mongodb`), `ioredis`/`redis` (`redisdb`), `pg` (`postgresdb`), `mysql2` (`mysqldb`), `firebase-admin` (`firebasedb`), `bson` (`bsondb`), `yaml` (`yamldb`), `better-sqlite3` (Node <22.5 `sqlitedb`)
+- Key capabilities: dot-notation nested paths, `db.path()` scoped sub-databases, `*Async` twins, table-split atomic writes, non-Latin filename normalization, TTL expiration (`ms` or `Date` + `expire` events), AES-256-GCM encryption, query operators (`$gt`, `$lt`, `$in`, `$regex`, callback, `sort`, `limit`, `skip`), `transaction(fn)`, custom adapters (`BaseAdapter`), embedded Web Panel (`setWebPanel()`), Studio UI, CLI & stdio MCP server (`npx mzrdb mcp`).
 
 ## Docs & Links
 - [Documentation Website](https://mzrdb.js.org)

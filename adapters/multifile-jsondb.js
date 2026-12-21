@@ -202,7 +202,7 @@ class MultiFileJsonDB extends BaseAdapter {
     const tableKey = this.getTableKey(key);
     const tableData = this.getTableData(tableName);
 
-    functions.set(tableKey, data, tableData, this.seperator);
+    functions.set(tableKey, shared.cloneValue(data), tableData, this.seperator);
 
     this._applyTtlOption(key, options);
     this.markDirty(tableName);
@@ -226,13 +226,14 @@ class MultiFileJsonDB extends BaseAdapter {
       const tableKey = this.getTableKey(key);
       const tableData = this.getTableData(tableName);
 
-      functions.set(tableKey, value, tableData, this.seperator);
+      const cloned = shared.cloneValue(value);
+      functions.set(tableKey, cloned, tableData, this.seperator);
 
       this._applyTtlOption(key, options);
       this.markDirty(tableName);
 
       touchedTables.add(tableName);
-      results[key] = value;
+      results[key] = shared.cloneValue(cloned);
     }
 
     if (this.autoFlush) {
@@ -254,7 +255,8 @@ class MultiFileJsonDB extends BaseAdapter {
 
     if (!hasSeparator) {
       const tableFilePath = functions.ensureNormalizedTableFilePath(this.dbFolder, key);
-      if (fs.existsSync(tableFilePath)) return this.getTableData(key);
+
+      if (fs.existsSync(tableFilePath)) return shared.cloneValue(this.getTableData(key));
     };
 
     const tableName = this.getTableName(key);
@@ -262,7 +264,7 @@ class MultiFileJsonDB extends BaseAdapter {
     const tableData = this.getTableData(tableName);
 
     try {
-      return functions.get(tableData, this.seperator, ...tableKey.split(this.seperator));
+      return shared.cloneValue(functions.get(tableData, this.seperator, ...tableKey.split(this.seperator)));
     } catch (err) {
       if (err instanceof TypeError) throw err;
 
@@ -288,10 +290,10 @@ class MultiFileJsonDB extends BaseAdapter {
       const tableData = this.getTableData(tableName);
 
       if (tableName === this.defaultTable) {
-        Object.assign(allData, tableData);
+        Object.assign(allData, shared.cloneValue(tableData));
       } else {
         for (const [k, v] of Object.entries(tableData)) {
-          allData[`${tableName}${this.seperator}${k}`] = v;
+          allData[`${tableName}${this.seperator}${k}`] = shared.cloneValue(v);
         }
       };
     }

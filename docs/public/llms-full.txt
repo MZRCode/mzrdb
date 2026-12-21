@@ -11,7 +11,9 @@
 - `mongodb` (Mongoose backend via optional `mongoose`, **asynchronous - all CRUD calls return Promises and require `await`**)
 - `redisdb` (Redis backend via optional `ioredis` or `redis`, **asynchronous - native `PX` TTL**)
 - `postgresdb` (PostgreSQL backend via optional `pg`, **asynchronous - native SQL `transaction()`**)
-- Custom adapters via `registerAdapter(name, AdapterClass)` extending `BaseAdapter`
+- `mysqldb` (MySQL/MariaDB backend via optional `mysql2`, **asynchronous - native SQL `transaction()` & TTL**)
+- `firebasedb` (Firebase Realtime Database backend via optional `firebase-admin`, **asynchronous - metadata TTL & encryption**)
+- Custom adapters via `registerAdapter(name, AdapterClass)` extending `BaseAdapter` (short aliases `mysql`, `firebase`, `mongo`, `postgres`, `redis`, `sqlite`, `json`, `yaml`, `bson`, `memory` also supported)
 
 ## Initialization Patterns
 
@@ -21,7 +23,7 @@ const { createDatabase, MZRdb } = require('mzrdb');
 // or ESM: import { createDatabase, MZRdb } from 'mzrdb';
 
 const db = createDatabase({
-  adapter: 'multifile-jsondb', // 'jsondb' | 'multifile-jsondb' | 'sqlitedb' | 'bsondb' | 'yamldb' | 'memorydb' | 'redisdb' | 'postgresdb' | 'mongodb'
+  adapter: 'multifile-jsondb', // 'jsondb' | 'multifile-jsondb' | 'sqlitedb' | 'bsondb' | 'yamldb' | 'memorydb' | 'redisdb' | 'postgresdb' | 'mysqldb' | 'firebasedb' | 'mongodb'
   folder: './mzrdb',
   file: 'main',
   separator: '.',               // also accepts legacy 'seperator'
@@ -48,8 +50,8 @@ db.setReadable(true);
 ## Exact Method Signatures & Rules
 
 ### Core Key-Value
-- `set(key, data, { ttl?, keepTtl? }?)` -> stores `data` (supports `0`, `false`, `""`, `null`; only `undefined` throws). Optional `ttl` in milliseconds.
-- `get(key)` / `fetch(key)` -> returns value or `undefined` if missing or TTL expired.
+- `set(key, data, { ttl?, keepTtl? }?)` -> stores `data` (supports `0`, `false`, `""`, `null`; only `undefined` throws). Optional `ttl` as positive ms number or expiration `Date`. In-memory stores deep-clone reads/writes.
+- `get(key)` / `fetch(key)` -> returns value or `undefined` if missing or TTL expired (emits `'expire'`).
 - `has(key)` / `check(key)` -> returns `boolean` (`true` for `0`, `false`, `""`, objects, arrays; `false` for `undefined`/`null`).
 - `type(key)` -> `'string' | 'number' | 'boolean' | 'object' | 'array' | 'null'`.
 - `delete(key)` / `del(key)` -> returns `boolean`.
@@ -58,6 +60,8 @@ db.setReadable(true);
 - `setMany(entriesObjectOrPairs, options?)` -> batched multi-key write (single disk/transaction write where supported).
 - `getMany(keysArray)` -> `{ [key]: value }`.
 - `deleteMany(keysArray)` -> number of deleted keys.
+- `path(prefix)` -> returns a prefix-scoped `ScopedDatabase` / `AsyncScopedDatabase` supporting nested `.path(child)`, all CRUD/query methods, and `*Async` twins.
+- `*Async` twins (`setAsync`, `getAsync`, `hasAsync`, `deleteAsync`, `allAsync`, `findAsync`, etc.) -> always return Promises across both sync and async adapters.
 
 ### TTL
 - `ttl(key)` -> remaining ms (`number`), `0` if just expired, or `null` if no TTL.
@@ -84,23 +88,24 @@ db.setReadable(true);
 - `findOneAndDelete(key, query)` -> deleted doc (throws if no match).
 
 ### Scanning, Maintenance & Multi-File
-- `all('all' | 'object' | 'keys' | 'values')` / `getAll()` / `fetchAll()`
+- `all(modeOrKey?)` (`'all' | 'object' | 'keys' | 'values'` or a scoped key such as `db.all('users')`) / `getAll()` / `fetchAll()`
 - `startsWith(prefix)`, `endsWith(suffix)`, `includes(substring)` -> `Array<{ key, data }>`
 - `deleteAll()` / `clear()`, `destroy()`, `flush()`, `close()`, `transaction(fn)`
 - `backup(nameWithoutExt)`, `loadBackup(path)`
 - `export(fileName)` / `exports(fileName)`
 - `length('all' | 'object')`, `size`, `ping`, `version`
-- `tables()` (only `multifile-jsondb`), `migrate(sourcePath?)` (only `multifile-jsondb`)
-- `move(quickDbInstance)` (async), `moveToMongo(jsonObjectOrPath)` (async)
-- MongoDB-only async helpers: `uptime()`, `connection()`, `disconnect()`, `deleteMongo()`
+- `tables()` (only `multifile-jsondb`), `registerMigration(name, fn)`, `migrate(sourcePathOrMigrations?)` (splits JSON on `multifile-jsondb` or runs registered migrations sequentially)
+- `move(quickDbInstance)` (async), `moveToMongo(jsonObjectOrPath)` (async), `moveFromMongo(source)` (async)
+- Remote adapter async helpers: `uptime()`, `connection()`, `disconnect()`, `deleteMongo()`
+- Embedded Web Panel: `setWebPanel(enabled, portOrOptions?, options?)` (`title`, `password`, `token`, `readonly`, `pollingInterval`, `actions`, `theme`) + `webPanelServer` property
 
 ## Common Pitfalls for AI Code Generation
 1. Never call `db.connecetion()` in new code - prefer `await db.connection()` (legacy spelling kept only as an alias).
-2. Always `await` all methods when `adapter === 'mongodb'`. Local adapters (`jsondb`, `multifile-jsondb`, `sqlitedb`, `bsondb`, `yamldb`, `memorydb`) are synchronous.
+2. Always `await` all methods when using async adapters (`mongodb`, `redisdb`, `postgresdb`, `mysqldb`, `firebasedb`). Local adapters (`jsondb`, `multifile-jsondb`, `sqlitedb`, `bsondb`, `yamldb`, `memorydb`) are synchronous (or use `*Async` everywhere).
 3. Never pass `__proto__`, `constructor`, `prototype`, or `../` in keys; mzrdb throws `TypeError` to prevent prototype pollution and path traversal.
 4. Call `db.flush()` or `db.close()` before exit if `autoFlush: false` is set on `multifile-jsondb`.
 
 ## CLI, Studio & MCP
-- `npx mzrdb info|tables|get|set|delete|find|migrate|backup|export`
-- `npx mzrdb studio --adapter multifile-jsondb --folder ./mzrdb --port 4545` (local web UI on `127.0.0.1`; pass `--readonly` to disable edits)
-- `npx mzrdb mcp --adapter multifile-jsondb --folder ./mzrdb` (read-only stdio MCP server; pass `--write` to enable writes)
+- `npx mzrdb info|tables|get|set|delete|find|migrate|backup|export` (supports `--url`, `--table`, `--host`, `--password`)
+- `npx mzrdb studio --adapter multifile-jsondb --folder ./mzrdb --port 4545` (local/remote web UI with Explorer tree, live events, import/export, delete-all with automatic pre-delete JSON safety backup into `.backups/` or OS temp `mzrdb-backups/`, and optional auth; pass `--readonly` to disable edits)
+- `npx mzrdb mcp --adapter multifile-jsondb --folder ./mzrdb` (read-only stdio MCP server, async-adapter ready; pass `--write` to enable writes)

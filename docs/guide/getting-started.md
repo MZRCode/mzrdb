@@ -1,5 +1,5 @@
 # Getting Started
-**mzrdb** is a database module for Node.js (`>=18`) and TypeScript apps providing a single unified interface across JSON, Multi-File JSON, SQLite, Redis, PostgreSQL, BSON, YAML, Memory, and MongoDB.
+**mzrdb** is a database module for Node.js (`>=18`) and TypeScript apps providing a single unified interface across JSON, Multi-File JSON, SQLite, Redis, PostgreSQL, MySQL, Firebase, BSON, YAML, Memory, and MongoDB.
 
 ## Installation
 ```bash
@@ -12,6 +12,8 @@ Install optional drivers only if you need them:
 npm install mongoose       # mongodb adapter
 npm install ioredis        # redisdb adapter (or 'redis')
 npm install pg             # postgresdb adapter
+npm install mysql2         # mysqldb adapter
+npm install firebase-admin # firebasedb adapter
 npm install bson           # bsondb adapter
 npm install yaml           # yamldb adapter
 npm install better-sqlite3 # sqlitedb fallback on Node.js < 22.5
@@ -54,11 +56,24 @@ db.set('settings.maintenance', false);
 const db = createDatabase({ adapter: 'jsondb', noBlankData: true });
 ```
 
-## Visual Database Browser (`mzrdb studio`)
-You can inspect and edit your local database directly in your browser at `http://127.0.0.1:4545`:
+## Scoped Paths (`db.path`) & `*Async` Methods
+Namespace related keys with `db.path()` and use `*Async` methods (`setAsync`, `getAsync`, `deleteAsync`, etc.) across both sync and async adapters:
+
+```js
+const users = db.path('users');
+users.set('123.name', 'Ada');
+await users.getAsync('123'); // { name: 'Ada' }
+```
+
+## Embedded Web Panel & Studio UI
+Launch an admin web UI directly from your running application (`db.setWebPanel`) or from the CLI (`npx mzrdb studio`):
+
+```js
+db.setWebPanel(true, 2229, { password: 'secret' });
+```
 
 ```bash
 npx mzrdb studio --adapter multifile-jsondb --folder ./mzrdb --port 4545
 ```
 
-See [CLI, Studio & MCP Server](/guide/cli-and-mcp) for all flags (`--readonly`, `--key`, `--file`) and security details.
+See [CLI, Studio & MCP Server](/guide/cli-and-mcp) for all flags (`--readonly`, `--key`, `--file`, `--password`, `--url`) and security details.

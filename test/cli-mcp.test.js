@@ -227,9 +227,182 @@ test('Studio HTTP server serves UI and API endpoints (read-write & readonly)', a
     });
 
     assert.equal((await delManyRes.json()).deleted, 2);
+
+    // Import, Export, Events, and Delete-All endpoints
+    const importRes = await fetch(`${baseUrl}/api/import`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
+      body: JSON.stringify({ data: { imported: { ok: true } }, replace: false }),
+    });
+
+    assert.equal(importRes.status, 200);
+
+    const exportRes = await fetch(`${baseUrl}/api/export`, { headers: authHeaders });
+    assert.equal(exportRes.status, 200);
+
+    const exported = await exportRes.json();
+    assert.equal(exported.imported.ok, true);
+
+    const eventsRes = await fetch(`${baseUrl}/api/events?after=0`, { headers: authHeaders });
+    assert.equal(eventsRes.status, 200);
+
+    const eventsJson = await eventsRes.json();
+    assert.ok(eventsJson.events.length > 0);
+
+    const delAllRes = await fetch(`${baseUrl}/api/delete-all`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
+      body: '{}',
+    });
+
+    assert.equal(delAllRes.status, 200);
+
+    const delAllPayload = await delAllRes.json();
+    assert.equal(delAllPayload.ok, true);
+    assert.ok(typeof delAllPayload.backupPath === 'string' && delAllPayload.backupPath.includes('.backups'));
+    assert.equal(fs.existsSync(delAllPayload.backupPath), true);
+
+    const backupContent = JSON.parse(fs.readFileSync(delAllPayload.backupPath, 'utf8'));
+    assert.equal(backupContent.imported.ok, true);
+
+    const afterClearRes = await fetch(`${baseUrl}/api/data`, { headers: authHeaders });
+    assert.deepEqual((await afterClearRes.json()).data, {});
   } finally {
     await new Promise((resolve) => server.close(resolve));
 
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('db.setWebPanel() attaches to live instance with password auth and Bearer token support', async () => {
+  const { createDatabase } = require('../file/index');
+  const db = createDatabase({ adapter: 'memorydb' });
+
+  db.set('session.user', 'Ada');
+  db.setWebPanel(true, 0, {
+    title: 'My Bot Panel',
+    password: 'top-secret-password',
+    actions: { deleteAll: false },
+  });
+
+  await new Promise((resolve) => {
+    if (db.webPanelServer.listening) return resolve();
+
+    db.webPanelServer.once('listening', resolve);
+  });
+
+  const port = db.webPanelServer.address().port;
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  try {
+    const html = await (await fetch(baseUrl)).text();
+    assert.ok(html.includes('My Bot Panel'));
+
+    const unauthBearer = await fetch(`${baseUrl}/api/data`, {
+      headers: { Authorization: 'Bearer wrong' },
+    });
+
+    assert.equal(unauthBearer.status, 403);
+
+    const validBearer = await fetch(`${baseUrl}/api/data`, {
+      headers: { Authorization: 'Bearer top-secret-password' },
+    });
+
+    assert.equal(validBearer.status, 200);
+
+    const dataPayload = await validBearer.json();
+    assert.equal(dataPayload.data.session.user, 'Ada');
+
+    const blockedDeleteAll = await fetch(`${baseUrl}/api/delete-all`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer top-secret-password',
+      },
+      body: '{}',
+    });
+
+    assert.equal(blockedDeleteAll.status, 403);
+
+    // Cookie-based login flow
+    const badLogin = await fetch(`${baseUrl}/api/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: 'wrong-password' }),
+    });
+
+    assert.equal(badLogin.status, 401);
+
+    const goodLogin = await fetch(`${baseUrl}/api/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: 'top-secret-password' }),
+    });
+
+    assert.equal(goodLogin.status, 200);
+
+    const setCookie = goodLogin.headers.get('set-cookie') || '';
+    assert.ok(setCookie.includes('mzrdb_studio_auth='));
+    assert.ok(setCookie.includes('HttpOnly'));
+
+    assert.equal(db.setWebPanel(false), false);
+    assert.equal(db.webPanelServer, null);
+  } finally {
+    await db.close();
+  }
+});
+
+test('Studio createStudioServer works asynchronously with async adapters', async () => {
+  const { createDatabase } = require('../file/index');
+  const { createStudioServer } = require('../bin/mzrdb-studio');
+
+  const store = new Map();
+  const mockRedis = {
+    async set(k, v) { store.set(k, v); return 'OK'; },
+    async get(k) { return store.has(k) ? store.get(k) : null; },
+    async del(...keys) { let c = 0; for (const k of keys) if (store.delete(k)) c += 1; return c; },
+    async keys(p) { const pref = p.replace(/\*$/, ''); return [...store.keys()].filter((k) => k.startsWith(pref)); },
+  };
+
+  const asyncDb = createDatabase({ adapter: 'redisdb', client: mockRedis, prefix: 'studio:' });
+  await asyncDb.set('users.1', { name: 'Ada' });
+
+  const { server, csrfToken } = createStudioServer({ db: asyncDb, adapter: 'redisdb' });
+
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+
+  const port = server.address().port;
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  try {
+    const res = await fetch(`${baseUrl}/api/data`, { headers: { 'X-MZRDB-Token': csrfToken } });
+    assert.equal(res.status, 200);
+
+    const payload = await res.json();
+    assert.equal(payload.data.users['1'].name, 'Ada');
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('MCP handleToolCall works asynchronously with async adapters', async () => {
+  const { createDatabase } = require('../file/index');
+  const { handleToolCall } = require('../bin/mzrdb-mcp');
+
+  const store = new Map();
+  const mockRedis = {
+    async set(k, v) { store.set(k, v); return 'OK'; },
+    async get(k) { return store.has(k) ? store.get(k) : null; },
+    async del(...keys) { let c = 0; for (const k of keys) if (store.delete(k)) c += 1; return c; },
+    async keys(p) { const pref = p.replace(/\*$/, ''); return [...store.keys()].filter((k) => k.startsWith(pref)); },
+  };
+
+  const asyncDb = createDatabase({ adapter: 'redisdb', client: mockRedis, prefix: 'mcp:' });
+  await handleToolCall(asyncDb, true, 'mzrdb_set', { key: 'users.1', value: { name: 'Kaan' } });
+
+  const got = await handleToolCall(asyncDb, false, 'mzrdb_get', { key: 'users.1.name' });
+  assert.equal(got.value, 'Kaan');
+
+  const stats = await handleToolCall(asyncDb, false, 'mzrdb_stats', {});
+  assert.equal(stats.objects, 1);
 });

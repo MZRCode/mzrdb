@@ -16,12 +16,33 @@ db.set('economy.101.coins', 500);
 console.log(db.tables()); // ['mzrdb', 'users', 'economy']
 ```
 
-### `migrate(sourcePath?)` <Badge type="info" text="multifile-jsondb" /> {#migrate}
+### `registerMigration(name, fn)` {#registermigration}
 ```ts
-migrate(sourcePath?: string): true
+registerMigration(name: string, fn: MigrationFn): true
+registerMigration(fn: MigrationFn): true
 ```
 
-Tek parça bir JSON dosyasını atomik tablo dosyalarına (`.json`) böler, Türkçe/Latin dışı tablo adlarını güvenli ASCII dosya adlarına dönüştürür (`günlük` -> `gunluk.json`) ve özgün dosyanın yedeğini alır.
+Herhangi bir adaptör üzerinde `await db.migrate()` ile sırayla çalıştırılmak üzere isimli bir migration fonksiyonu kaydeder.
+
+```js
+db.registerMigration('v1-normalize', async (database) => {
+  const legacy = await database.getAsync('old.value');
+  if (legacy !== undefined) {
+    await database.setAsync('new.value', legacy);
+    await database.deleteAsync('old.value');
+  }
+});
+
+await db.migrate();
+```
+
+### `migrate(sourcePath?)` <Badge type="info" text="MultiFile & Runner" /> {#migrate}
+```ts
+migrate(sourcePath?: string): true | Promise<true>
+migrate(migrations: Array<MigrationFn | { name?: string; fn: MigrationFn }>, context?: Record<string, any>): Promise<true>
+```
+
+`multifile-jsondb` adaptöründe dosya yolu verildiğinde (veya kayıtlı migration yoksa) tek parça JSON dosyasını atomik tablo dosyalarına böler ve Türkçe/Latin dışı adları ASCII'ye dönüştürür. Kayıtlı migration varsa veya dizi verildiyse bunları sırayla çalıştırıp `Promise<true>` döndürür.
 
 | Parametre | Tür | Varsayılan | Açıklama |
 | :--- | :--- | :--- | :--- |
@@ -89,23 +110,37 @@ db.setAdapter('mongodb', { url: process.env.MONGO_URL });
 await db.moveToMongo('./mzrdb/mzrdb.json');
 ```
 
+### `moveFromMongo(source)` <Badge type="info" text="Asenkron" /> {#movefrommongo}
+```ts
+moveFromMongo(source: Array<{ key: string; value: any }> | Record<string, { key: string; value: any }> | MZRdb | AsyncMZRdb): Promise<true>
+```
+
+Bir MongoDB `MZRdb` örneğindeki veya MongoDB belge dizisindeki kayıtları aktif olan adaptöre kopyalar.
+
+```js
+const mongoDb = createDatabase({ adapter: 'mongodb', url: process.env.MONGO_URL });
+const localDb = createDatabase({ adapter: 'sqlitedb', folder: './mzrdb' });
+await localDb.moveFromMongo(mongoDb);
+```
+
 ---
 
 ## Olaylar
 
 ### `on / once / off` <Badge type="tip" text="EventEmitter" /> {#events}
 ```ts
-on(event: 'set' | 'delete' | 'clear' | string, listener: (payload: any) => void): this
+on(event: 'set' | 'delete' | 'expire' | 'clear' | string, listener: (payload: any) => void): this
 once(event: string, listener: (payload: any) => void): this
 off(event: string, listener: (payload: any) => void): this
 ```
 
-Veritabanındaki yazma, silme ve temizleme işlemlerini gerçek zamanlı dinlemenizi sağlar.
+Veritabanındaki yazma, silme, TTL süresi dolma ve temizleme işlemlerini gerçek zamanlı dinlemenizi sağlar.
 
 | Olay | Veri (`payload`) |
 | :--- | :--- |
-| `'set'` | `{ key, value, options, result }` |
+| `'set'` | `{ key, value?, options?, result }` |
 | `'delete'` | `{ key, result }` |
+| `'expire'` | `{ key }` |
 | `'clear'` | `{ result }` |
 
 ```js
@@ -113,12 +148,13 @@ db.on('set', ({ key, value }) => {
   console.log(`[SET] ${key} =>`, value);
 });
 
+db.on('expire', ({ key }) => console.log('TTL süresi doldu:', key));
 db.once('clear', () => console.log('Veritabanı temizlendi'));
 ```
 
 ---
 
-## Uzak Bağlantı Yardımcıları (`mongodb`, `redisdb`, `postgresdb`)
+## Uzak Bağlantı Yardımcıları (`mongodb`, `redisdb`, `postgresdb`, `mysqldb`, `firebasedb`)
 
 ### `uptime()` <Badge type="info" text="Asenkron" /> {#uptime}
 ```ts
@@ -136,7 +172,7 @@ const ms = await db.uptime();
 connection(): Promise<string | boolean>
 ```
 
-MongoDB, Redis veya PostgreSQL bağlantısının durumunu kontrol eder.
+MongoDB, Redis, PostgreSQL, MySQL veya Firebase bağlantısının durumunu kontrol eder.
 
 ```js
 const state = await db.connection();

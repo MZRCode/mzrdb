@@ -1,5 +1,5 @@
 # mzrdb
-> Lightweight, multi-adapter Node.js and TypeScript database module supporting single-file JSON, table-split Multi-file JSON (`multifile-jsondb`), zero-build SQLite (`sqlitedb`), BSON, YAML, Memory, and MongoDB with a single unified interface.
+> Lightweight, multi-adapter Node.js and TypeScript database module supporting single-file JSON, table-split Multi-file JSON (`multifile-jsondb`), zero-build SQLite (`sqlitedb`), BSON, YAML, Memory, Redis, PostgreSQL, MySQL, Firebase, and MongoDB with a single unified interface.
 
 ## Docs
 - [Getting Started](/guide/getting-started)

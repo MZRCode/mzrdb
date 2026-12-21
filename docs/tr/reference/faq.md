@@ -10,4 +10,7 @@ Hayır. `jsondb`, `multifile-jsondb` ve `memorydb` sıfır bağımlılıklı saf
 Evet. `createDatabase({ showSupportLink: false })` veya `db.setShowSupportLink(false)` kullanabilirsiniz.
 
 ### `transaction(fn)` hangi adaptörlerde çalışır?
-Tüm adaptörlerde çalışır. `sqlitedb` ve `postgresdb` adaptörlerinde gerçek SQL `BEGIN/COMMIT/ROLLBACK` kullanır, dosya ve bellek adaptörlerinde ise hata durumunda snapshot üzerinden geri döner.
+Tüm adaptörlerde çalışır. `sqlitedb`, `postgresdb` ve `mysqldb` adaptörlerinde gerçek SQL `BEGIN/COMMIT/ROLLBACK` kullanır, dosya ve bellek adaptörlerinde ise hata durumunda snapshot üzerinden geri döner.
+
+### `mzrdb` MySQL, Firebase, `db.path()` ve gömülü web paneli destekliyor mu?
+Evet. `adapter: 'mysqldb'` (`mysql2`) ve `adapter: 'firebasedb'` (`firebase-admin`) kullanabilir, `db.path('users')` ile alt kapsamlar oluşturabilir ve `db.setWebPanel(true, 2229, { password })` ile uygulama içinden panel başlatabilirsiniz.

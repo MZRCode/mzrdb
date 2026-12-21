@@ -1,12 +1,12 @@
 # Anahtar-Değer, Toplu İşlem ve TTL
 Temel okuma-yazma metotları, toplu işlem yardımcıları ve süreli veri (TTL) yönetimi.
 
-## `set(key, value, options?)` <Badge type="info" text="Olay: set" /> {#set}
+## `set(key, value, options?)` <Badge type="info" text="Olay: set" /> <Badge type="info" text="Asenkron: setAsync" /> {#set}
 ```ts
 set<T>(key: string, value: T, options?: SetOptions): T | Promise<T>
 ```
 
-Belirtilen anahtara (noktalı yol destekli) veri yazar. `0`, `false` ve `""` değerlerini olduğu gibi korur; `__proto__`, `constructor`, `prototype` ve `../` içeren güvensiz anahtarları `TypeError` ile reddeder.
+Belirtilen anahtara (noktalı yol destekli) veri yazar. `0`, `false` ve `""` değerlerini olduğu gibi korur; `__proto__`, `constructor`, `prototype` ve `../` içeren güvensiz anahtarları `TypeError` ile reddeder. `{ ttl: number | Date, keepTtl?: boolean }` kabul eder ve bellek içi önbelleklerde dışarıdan referans mutasyonunu önlemek için deep-clone uygular.
 
 | Parametre | Tür | Varsayılan | Açıklama |
 | :--- | :--- | :--- | :--- |
@@ -21,12 +21,12 @@ db.set('cooldown.101', true, { ttl: 60_000 });
 
 ---
 
-## `get(key)` <Badge type="info" text="Takma ad: fetch" /> {#get}
+## `get(key)` <Badge type="info" text="Takma ad: fetch" /> <Badge type="info" text="Asenkron: getAsync" /> {#get}
 ```ts
 get<T>(key: string): T | undefined | Promise<T | undefined>
 ```
 
-Anahtardaki değeri döndürür; kayıt yoksa veya TTL süresi dolmuşsa `undefined` döner.
+Anahtardaki değeri döndürür; kayıt yoksa veya TTL süresi dolmuşsa (`'expire'` olayı yayınlayarak) `undefined` döner. Bellek içi adaptörlerde kopyalanmış (deep-cloned) değer döndürür.
 
 ```js
 const coins = db.get('users.101.coins') ?? 0;
@@ -190,7 +190,9 @@ db.persist('cooldown.101');
 pruneExpired(): number | Promise<number>
 ```
 
-Süresi dolmuş tüm TTL kayıtlarını hemen temizler ve silinen kayıt sayısını döndürür.
+Süresi dolmuş tüm TTL kayıtlarını hemen temizler, her biri için `'expire'` olayı yayınlar ve silinen kayıt sayısını döndürür.
+
+> **Asenkron İkizler (`*Async`):** Bu sayfadaki her metodun her zaman `Promise` döndüren `*Async` sürümü de mevcuttur (`setAsync`, `getAsync`, `fetchAsync`, `hasAsync`, `checkAsync`, `typeAsync`, `deleteAsync`, `delAsync`, `ensureAsync`, `updateAsync`, `setManyAsync`, `getManyAsync`, `deleteManyAsync`, `ttlAsync`, `persistAsync`, `pruneExpiredAsync`).
 
 ```js
 const cleaned = db.pruneExpired();

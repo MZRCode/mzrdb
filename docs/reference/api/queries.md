@@ -1,5 +1,5 @@
 # Queries & Scans
-Mongo-like array filtering, bulk updates/deletes, and key scanning helpers.
+Mongo-like array filtering, bulk updates/deletes, and key scanning helpers. All methods also support `*Async` variants (`findAsync`, `findOneAsync`, `allAsync`, `deleteAllAsync`, `startsWithAsync`, etc.), and mutating `find*` helpers emit `'set'`.
 
 ## `find(key, query, options?)` <Badge type="tip" text="Mongo-style" /> {#find}
 ```ts
@@ -109,22 +109,24 @@ const removed = db.findOneAndDelete('players', { id: '101' });
 
 ---
 
-## `all(mode?)` <Badge type="info" text="Aliases: getAll, fetchAll" /> {#all}
+## `all(modeOrKey?)` <Badge type="info" text="Aliases: getAll, fetchAll" /> {#all}
 ```ts
-all(mode?: 'all' | 'object' | 'keys' | 'values'): any
+all(modeOrKey?: 'all' | 'object' | 'keys' | 'values' | string): any
 ```
 
-Returns all non-expired entries in the database. Aggregates every table file automatically on `multifile-jsondb`.
+Returns all non-expired entries in the selected shape, or fetches a specific key/table subtree when given a key name such as `'users'` or `'users.admins'`. Aggregates every table file automatically on `multifile-jsondb`.
 
-| `mode` | Return Shape |
+| `modeOrKey` | Return Shape |
 | :--- | :--- |
 | `'all'` *(default)* | Plain object `{ key: value }` |
 | `'object'` | Entries array `Array<[string, DataValue]>` |
 | `'keys'` | Key names `string[]` |
 | `'values'` | Values `DataValue[]` |
+| `'<key>'` *(e.g. `'users'`)* | Stored value or subtree at that key (`undefined` if missing) |
 
 ```js
 const allKeys = db.all('keys');
+const users = db.all('users');
 const snapshot = db.all();
 ```
 

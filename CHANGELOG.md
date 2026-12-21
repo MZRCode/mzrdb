@@ -1,6 +1,21 @@
 # Changelog
 All notable changes to **mzrdb** are documented in this file.
 
+## [2.1.0] - 2026-12-21
+
+### Added
+- **Scoped `db.all(key)` / `db.allAsync(key)` support** on top of existing `'all' | 'object' | 'keys' | 'values'` modes (e.g. `db.all('users')` returns the `users` subtree/table directly).
+- **`mysqldb` & `firebasedb` adapters** (`mysql2/promise` and `firebase-admin` RTDB) with short adapter aliases (`mysql`, `firebase`, `mongo`, etc.).
+- **`db.path(prefix)`** scoped sub-database API (nested `.path()`, `*Async` twins, `all()`, `deleteAll()`).
+- **`*Async` method twins** (`setAsync`, `getAsync`, `allAsync`, `findAsync`, etc.) across `MZRdb`, `AsyncMZRdb`, ESM exports, and TypeScript definitions.
+- **Embedded Web Panel (`db.setWebPanel()` / `webPanel` option)** and Studio UI upgrades: async adapter support, live `Events` panel (`/api/events`), JSON `Import`/`Export`/`Delete All`, automatic pre-delete JSON safety backups (`.backups/` or OS temp `mzrdb-backups/`), optional `password`/`token` auth (`HttpOnly` HMAC cookie + `Bearer`), and custom `title`/`theme`.
+- **`Date` TTL & `'expire'` event** across local and remote adapters, plus `setEncryptionKey()` alias, `registerMigration()`, and `moveFromMongo()`.
+
+### Fixed
+- Eliminated TS2591 (`Cannot find name 'node:http'`) in `typings/index.d.ts` by replacing `import('node:http').Server` with a self-contained `WebPanelServer` interface and adding `AsyncMZRdb` overloads for async adapters.
+- Added deep-cloning on `memorydb`, `multifile-jsondb`, and `bsondb` to prevent caller reference mutation.
+- Fixed missing `await` in `bin/mzrdb.js`, `bin/mzrdb-mcp.js`, and `bin/mzrdb-studio.js` for async adapters, nested TTL preservation on `postgresdb` and `redisdb`, `deepEqual` `unpush()` consistency in `AsyncBaseAdapter`/`mongodb`, and missing write events on `add`/`subtract`/`push`/`unpush`/`*ByPriority`/`find*`.
+
 ## [2.0.1] - 2026-12-21
 
 ### Changed

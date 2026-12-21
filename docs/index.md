@@ -4,7 +4,7 @@ layout: home
 hero:
   name: mzrdb
   text: One Unified Interface for Local & Cloud Node.js Databases
-  tagline: Start with zero-dependency JSON or table-split MultiFile JSON, scale to SQLite WAL, Redis, PostgreSQL, or MongoDB without rewriting your queries.
+  tagline: Start with zero-dependency JSON or table-split MultiFile JSON, scale to SQLite WAL, Redis, PostgreSQL, MySQL, Firebase, or MongoDB without rewriting your queries.
   image:
     src: /logo.svg
     alt: mzrdb
@@ -22,12 +22,12 @@ hero:
 features:
   - title: Table-Split MultiFile JSON
     details: Split monolithic JSON files into atomic per-table files (users.json, config.json) with non-Latin filename normalization and ~360x faster hot reads.
-  - title: Built-in SQLite, Redis & PostgreSQL
-    details: Use Node 22.5+ built-in node:sqlite in WAL mode without C++ build tools, plus redisdb, postgresdb, and memorydb adapters.
-  - title: TTL, Encryption & Transactions
-    details: Auto-expiring keys ({ ttl }), AES-256-GCM encryption, atomic transaction(fn) rollback, and Mongo-like filters ($gt, $in, sort, limit).
-  - title: CLI, Studio UI & MCP Ready
-    details: Inspect data visually with npx mzrdb studio, manage via CLI, or connect AI agents via stdio MCP (npx mzrdb mcp).
+  - title: Built-in SQLite, Redis, SQL & Firebase
+    details: Use Node 22.5+ built-in node:sqlite in WAL mode without C++ build tools, plus redisdb, postgresdb, mysqldb, firebasedb, and memorydb adapters.
+  - title: TTL, Encryption, Scoped Paths & Transactions
+    details: 'Auto-expiring keys ({ ttl: ms | Date }, expire events), AES-256-GCM encryption, db.path() namespaces, atomic transaction(fn) rollback, and Mongo-like filters.'
+  - title: Web Panel, Studio UI, CLI & MCP Ready
+    details: Launch an embedded panel via db.setWebPanel(), inspect visually with npx mzrdb studio (events, import/export, auth), or connect AI agents via npx mzrdb mcp.
 ---
 
 ## Install in Seconds

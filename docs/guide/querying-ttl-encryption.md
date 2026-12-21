@@ -31,17 +31,20 @@ db.findOneAndUpdate(
 Supported operators: `$eq`, `$ne`, `$gt`, `$gte`, `$lt`, `$lte`, `$in`, `$nin`, `$includes`, `$regex`, `$exists`.
 
 ## Time-To-Live (TTL)
-Auto-expire keys across `jsondb`, `multifile-jsondb`, `sqlitedb`, `memorydb`, `bsondb`, and `yamldb`:
+Auto-expire keys using milliseconds or a `Date` expiration timestamp across all local adapters as well as `redisdb`, `postgresdb`, `mysqldb`, and `firebasedb`. Listen for automatic expirations with the `'expire'` event:
 
 ```js
+db.on('expire', ({ key }) => console.log('Expired:', key));
+
 db.set('cooldown.user_1', true, { ttl: 60_000 }); // Expires in 60s
+db.set('promo.banner', 'sale', { ttl: new Date(Date.now() + 3600_000) });
 db.ttl('cooldown.user_1');     // Remaining ms (or null if no TTL)
 db.persist('cooldown.user_1'); // Keep forever
 db.pruneExpired();             // Immediately purge all expired entries
 ```
 
 ## AES-256-GCM Encryption
-Encrypt local database files at rest with zero external dependencies:
+Encrypt database payloads at rest with zero external dependencies across local adapters (`jsondb`, `multifile-jsondb`, `sqlitedb`, `bsondb`, `yamldb`) and remote adapters (`redisdb`, `postgresdb`, `mysqldb`, `firebasedb`):
 
 ```js
 const db = createDatabase({

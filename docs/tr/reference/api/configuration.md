@@ -3,10 +3,11 @@
 
 ## `createDatabase(options?)` <Badge type="tip" text="Önerilen" /> {#createdatabase}
 ```ts
+createDatabase(options: MZRdbOptions & { adapter: AsyncAdapterName }): AsyncMZRdb
 createDatabase(options?: MZRdbOptions): MZRdb
 ```
 
-Kendi adaptörü, klasörü, dili, şifrelemesi ve olay yayıcısına sahip izole bir `MZRdb` örneği oluşturur.
+Kendi adaptörü, klasörü, dili, şifrelemesi ve olay yayıcısına sahip izole bir `MZRdb` (veya `mongodb`, `redisdb`, `postgresdb`, `mysqldb`, `firebasedb` seçildiğinde `AsyncMZRdb`) örneği oluşturur.
 
 | Parametre | Tür | Varsayılan | Açıklama |
 | :--- | :--- | :--- | :--- |
@@ -49,11 +50,11 @@ const db = new MZRdb({
 Kurulu `mzrdb` paketinin sürüm numarasını döndürür.
 
 ```js
-console.log(db.version); // '1.9.0'
+console.log(db.version); // '2.1.0'
 ```
 
 ### `.size` <Badge type="info" text="readonly string" /> {#size}
-Yerel adaptörlerde disk boyutunu (örn. `'424.54 Kb'`), `multifile-jsondb`'de tüm tablo dosyalarının toplamını, uzak adaptörlerde ise `'Remote (redis)'` gibi altyapı bilgisini döndürür.
+Yerel adaptörlerde disk boyutunu (örn. `'424.54 Kb'`), `multifile-jsondb`'de tüm tablo dosyalarının toplamını, uzak adaptörlerde ise `'Remote (redis)'` / `'Remote (postgres)'` / `'Remote (mysql)'` / `'Remote (firebase)'` / `'Remote (MongoDB)'` bilgisini döndürür.
 
 ```js
 console.log(db.size);
@@ -65,6 +66,9 @@ Aktif adaptörün okuma, yazma ve ortalama yanıt süresini [`PingMetrics`](/tr/
 ```js
 console.log(db.ping); // { read: '0ms', write: '1ms', average: '0.5ms' }
 ```
+
+### `.webPanelServer` <Badge type="info" text="readonly WebPanelServer | null" /> {#webpanelserver}
+[`setWebPanel()`](#setwebpanel) ile başlatılan dahili HTTP sunucu örneğini döndürür; panel kapalıysa `null` olur.
 
 ---
 
@@ -165,15 +169,44 @@ Hata mesajlarına eklenen Discord destek bağlantısını kapatır (`false`) vey
 db.setShowSupportLink(false);
 ```
 
-### `setEncryption(encryptionKey)` {#setencryption}
+### `setEncryption(encryptionKey)` <Badge type="info" text="Takma ad: setEncryptionKey" /> {#setencryption}
 ```ts
 setEncryption(encryptionKey: string | null): boolean
 ```
 
-Desteklenen yerel adaptörlerde AES-256-GCM şifreleme anahtarını ayarlar veya `null` ile kapatır.
+Desteklenen yerel ve uzak adaptörlerde AES-256-GCM şifreleme anahtarını ayarlar veya `null` ile kapatır.
 
 ```js
 db.setEncryption(process.env.MZRDB_SECRET);
+```
+
+### `setWebPanel(enabled, portOrOptions?, options?)` {#setwebpanel}
+```ts
+setWebPanel(enabled: boolean, portOrOptions?: number | WebPanelOptions, options?: WebPanelOptions): boolean
+```
+
+Doğrudan çalışan `db` örneğine bağlı dahili Studio Web arayüzünü başlatır veya durdurur (`memorydb` ve asenkron adaptörlerle de çalışır). Bkz. [`WebPanelOptions`](/tr/reference/api/options#webpaneloptions).
+
+```js
+db.setWebPanel(true, 2229, {
+  title: 'Yönetim Paneli',
+  password: 'secret',
+  actions: { import: true, export: true, deleteAll: false },
+});
+```
+
+### `path(prefix)` {#path}
+```ts
+path(prefix: string): ScopedDatabase | AsyncScopedDatabase
+```
+
+Tüm anahtar işlemlerinin başına otomatik olarak `prefix` ekleyen kapsamlı bir alt veritabanı görünümü döndürür (iç içe `.path()` ve tüm `*Async` metotları destekler).
+
+```js
+const users = db.path('users');
+users.set('123.name', 'Ada');
+users.get('123.name'); // 'Ada'
+users.all();           // { '123': { name: 'Ada' } }
 ```
 
 ### `setAutoFlush(autoFlush)` {#setautoflush}
@@ -207,7 +240,7 @@ db.setCheckUpdates(false);
 transaction<R>(fn: (tx: MZRdb) => R): R | Promise<R>
 ```
 
-Blok içindeki tüm işlemleri atomik olarak çalıştırır. Hata fırlatılırsa tüm yazmalar geri alınır (`sqlitedb` ve `postgresdb` adaptörlerinde gerçek SQL `BEGIN/COMMIT/ROLLBACK`, dosya ve bellek adaptörlerinde snapshot rollback).
+Blok içindeki tüm işlemleri atomik olarak çalıştırır. Hata fırlatılırsa tüm yazmalar geri alınır (`sqlitedb`, `postgresdb` ve `mysqldb` adaptörlerinde gerçek SQL `BEGIN/COMMIT/ROLLBACK`, dosya ve bellek adaptörlerinde snapshot rollback).
 
 | Parametre | Tür | Açıklama |
 | :--- | :--- | :--- |
@@ -234,10 +267,10 @@ db.flush();
 
 ### `close()` {#close}
 ```ts
-close(): boolean
+close(): boolean | Promise<boolean>
 ```
 
-Bekleyen yazmaları diske kaydeder ve açık dosya/SQLite bağlantılarını güvenli şekilde kapatır.
+Bekleyen yazmaları diske kaydeder, açıksa `webPanelServer` sunucusunu durdurur ve dosya, SQLite veya uzak adaptör bağlantılarını kapatır.
 
 ```js
 process.on('SIGINT', () => {

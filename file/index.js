@@ -16,7 +16,23 @@ const BUILTIN_ADAPTERS = {
   memorydb: () => require('../adapters/memorydb'),
   redisdb: () => require('../adapters/redisdb'),
   postgresdb: () => require('../adapters/postgresdb'),
+  mysqldb: () => require('../adapters/mysqldb'),
+  firebasedb: () => require('../adapters/firebasedb'),
   mongodb: () => require('../adapters/mongodb/index'),
+};
+
+const ADAPTER_ALIASES = {
+  json: 'jsondb',
+  yaml: 'yamldb',
+  bson: 'bsondb',
+  sqlite: 'sqlitedb',
+  memory: 'memorydb',
+  redis: 'redisdb',
+  postgres: 'postgresdb',
+  postgresql: 'postgresdb',
+  mysql: 'mysqldb',
+  firebase: 'firebasedb',
+  mongo: 'mongodb',
 };
 
 const customAdapters = new Map();
@@ -68,16 +84,30 @@ class MZRdb extends EventEmitter {
     this.autoFlush = options.autoFlush !== undefined ? Boolean(options.autoFlush) : true;
     this.writeDelay = typeof options.writeDelay === 'number' ? options.writeDelay : 100;
 
+    const isMongoTarget = options.adapter === 'mongodb' || options.adapter === 'mongo' || Boolean(options.mongoOptions);
+
     this.mongo = false;
-    this.mongoOptions = options.mongoOptions || (options.url ? { url: options.url, schema: options.schema } : null);
-    this.extraAdapterOptions = { ...options };
+    this.mongoOptions = options.mongoOptions || (isMongoTarget && options.url ? { url: options.url, schema: options.schema } : null);
+    this.extraAdapterOptions = {
+      ...options,
+      ...(options.adapterOptions || {}),
+      ...(options.mysqlOptions || {}),
+      ...(options.firebaseOptions || {}),
+    };
+
     this.adapterClass = null;
     this.adapter = null;
     this.adapterName = 'json';
     this.options = {};
     this._adapterDirty = true;
+    this.migrations = [];
+    this.webPanel = typeof options.webPanel === 'object' ? Boolean(options.webPanel) : Boolean(options.webPanel);
+    this.webPanelOptions = options.webPanelOptions || (typeof options.webPanel === 'object' && options.webPanel !== null ? options.webPanel : {});
+    this.webPort = options.webPort || this.webPanelOptions.port || 2229;
+    this.webPanelServer = null;
 
-    if (options.adapter) this.setAdapter(options.adapter, this.mongoOptions || options);
+    if (options.adapter) this.setAdapter(options.adapter, this.mongoOptions || this.extraAdapterOptions);
+    if (this.webPanel) this.setWebPanel(true, this.webPort, this.webPanelOptions);
   }
 
   static registerAdapter(name, AdapterClass) {
@@ -163,9 +193,10 @@ class MZRdb extends EventEmitter {
     this._loadMessages();
 
     const separator = this.seperator || '.';
+    const onExpire = (expiredKey) => this.emit('expire', { key: expiredKey });
     const mongoOpts = this.mongoOptions
-      ? { ...this.mongoOptions, seperator: separator, separator, message: this.message }
-      : { seperator: separator, separator, message: this.message };
+      ? { ...this.mongoOptions, seperator: separator, separator, message: this.message, onExpire }
+      : { seperator: separator, separator, message: this.message, onExpire };
 
     this.options = {
       ...(this.extraAdapterOptions || {}),
@@ -185,6 +216,7 @@ class MZRdb extends EventEmitter {
       autoFlush: this.autoFlush,
       writeDelay: this.writeDelay,
       message: this.message,
+      onExpire,
     };
 
     this.adapterClass = AdapterCtor;
@@ -216,6 +248,17 @@ class MZRdb extends EventEmitter {
 
     this.emit(eventName, { ...payload, result });
     return result;
+  }
+
+  _emitMutation(result, key, onResolved) {
+    const handle = (resolved) => {
+      onResolved(resolved);
+
+      return resolved;
+    };
+
+    if (result && typeof result.then === 'function') return result.then(handle);
+    return handle(result);
   }
 
   setCheckUpdates(bool) {
@@ -265,6 +308,56 @@ class MZRdb extends EventEmitter {
     return Boolean(this.encryptionKey);
   }
 
+  setEncryptionKey(encryptionKey) {
+    return this.setEncryption(encryptionKey);
+  }
+
+  _disposeWebPanel() {
+    if (!this.webPanelServer) return;
+
+    try {
+      if (typeof this.webPanelServer.closeIdleConnections === 'function') this.webPanelServer.closeIdleConnections();
+
+      this.webPanelServer.close();
+    } catch { }
+
+    this.webPanelServer = null;
+  }
+
+  setWebPanel(enabled, portOrOptions = 2229, options = {}) {
+    let port = portOrOptions;
+    let panelOptions = options;
+
+    if (typeof portOrOptions === 'object' && portOrOptions !== null) {
+      panelOptions = portOrOptions;
+      port = panelOptions.port !== undefined ? panelOptions.port : 2229;
+    };
+
+    this._disposeWebPanel();
+
+    if (enabled !== true) {
+      this.webPanel = false;
+
+      return false;
+    };
+
+    this.webPanel = true;
+    this.webPort = port !== undefined ? Number(port) : 2229;
+    this.webPanelOptions = panelOptions && typeof panelOptions === 'object' ? { ...panelOptions } : {};
+
+    const { startStudioServer } = require('../bin/mzrdb-studio');
+
+    this.webPanelServer = startStudioServer({
+      ...this.webPanelOptions,
+      db: this,
+      adapter: this.adapterName,
+      separator: this.seperator,
+      port: this.webPort,
+    });
+
+    return true;
+  }
+
   setAutoFlush(bool) {
     this.autoFlush = bool !== false;
     this._adapterDirty = true;
@@ -288,27 +381,35 @@ class MZRdb extends EventEmitter {
 
     if (typeof adapter !== 'string' || adapter.length < 1) throw new TypeError(this.message.errors.blankName);
 
-    if (customAdapters.has(adapter)) {
+    const resolvedAdapter = Object.prototype.hasOwnProperty.call(ADAPTER_ALIASES, adapter)
+      ? ADAPTER_ALIASES[adapter]
+      : adapter;
+
+    if (customAdapters.has(resolvedAdapter)) {
       this._disposeCurrentAdapter();
-      this.adapterClass = customAdapters.get(adapter);
+      this.adapterClass = customAdapters.get(resolvedAdapter);
       this.adapter = null;
       this.mongo = false;
-      this.adapterName = adapter;
+      this.adapterName = resolvedAdapter;
+
+      if (options && typeof options === 'object') this.extraAdapterOptions = { ...(this.extraAdapterOptions || {}), ...options };
+
       this._adapterDirty = true;
 
       return true;
     };
 
-    if (!Object.prototype.hasOwnProperty.call(BUILTIN_ADAPTERS, adapter)) throw new TypeError(`Please write down one of the adapters we support. (${MZRdb.getRegisteredAdapters().join(' / ')})`);
+    if (!Object.prototype.hasOwnProperty.call(BUILTIN_ADAPTERS, resolvedAdapter)) throw new TypeError(`Please write down one of the adapters we support. (${MZRdb.getRegisteredAdapters().join(' / ')})`);
 
-    if (adapter !== 'mongodb') {
+    if (resolvedAdapter !== 'mongodb') {
       this._disposeCurrentAdapter();
-      const AdapterCtor = BUILTIN_ADAPTERS[adapter]();
+
+      const AdapterCtor = BUILTIN_ADAPTERS[resolvedAdapter]();
 
       this.adapterClass = AdapterCtor;
       this.adapter = null;
       this.mongo = false;
-      this.adapterName = adapter.endsWith('db') ? adapter.slice(0, -2) : adapter;
+      this.adapterName = resolvedAdapter.endsWith('db') ? resolvedAdapter.slice(0, -2) : resolvedAdapter;
 
       if (options && typeof options === 'object') {
         this.extraAdapterOptions = { ...(this.extraAdapterOptions || {}), ...options };
@@ -547,7 +648,9 @@ class MZRdb extends EventEmitter {
     if (value === undefined || value === null) throw new TypeError(this.message.errors.blankData);
     if (typeof value === 'boolean' || Number.isNaN(Number(value))) throw new TypeError(this.message.errors.blankNumber);
 
-    return adapter.add(key, value);
+    return this._emitMutation(adapter.add(key, value), key, (resolved) => {
+      this.emit('set', { key, value: resolved, result: resolved });
+    });
   }
 
   subtract(key, value) {
@@ -557,7 +660,10 @@ class MZRdb extends EventEmitter {
     if (value === undefined || value === null) throw new TypeError(this.message.errors.blankData);
     if (typeof value === 'boolean' || Number.isNaN(Number(value))) throw new TypeError(this.message.errors.blankNumber);
 
-    return adapter.subtract(key, value);
+    return this._emitMutation(adapter.subtract(key, value), key, (resolved) => {
+      if (resolved === 0) this.emit('delete', { key, result: true });
+      else this.emit('set', { key, value: resolved, result: resolved });
+    });
   }
 
   sub(key, value) {
@@ -570,7 +676,9 @@ class MZRdb extends EventEmitter {
     if (!key) throw new TypeError(this.message.errors.blankName);
     if (data === undefined) throw new TypeError(this.message.errors.blankData);
 
-    return adapter.push(key, data);
+    return this._emitMutation(adapter.push(key, data), key, (resolved) => {
+      this.emit('set', { key, value: resolved, result: resolved });
+    });
   }
 
   unpush(key, data) {
@@ -579,7 +687,9 @@ class MZRdb extends EventEmitter {
     if (!key) throw new TypeError(this.message.errors.blankName);
     if (data === undefined) throw new TypeError(this.message.errors.blankData);
 
-    return adapter.unpush(key, data);
+    return this._emitMutation(adapter.unpush(key, data), key, (resolved) => {
+      this.emit('set', { key, value: resolved, result: resolved });
+    });
   }
 
   delByPriority(key, value) {
@@ -589,7 +699,9 @@ class MZRdb extends EventEmitter {
     if (value === undefined || value === null) throw new TypeError(this.message.errors.blankNumber);
     if (Number.isNaN(Number(value))) throw new TypeError(this.message.errors.blankNumber);
 
-    return adapter.delByPriority(key, value);
+    return this._emitMutation(adapter.delByPriority(key, value), key, (resolved) => {
+      if (resolved !== false) this.emit('set', { key, value: resolved, result: resolved });
+    });
   }
 
   setByPriority(key, data, value) {
@@ -600,13 +712,20 @@ class MZRdb extends EventEmitter {
     if (value === undefined || value === null) throw new TypeError(this.message.errors.blankNumber);
     if (Number.isNaN(Number(value))) throw new TypeError(this.message.errors.blankNumber);
 
-    return adapter.setByPriority(key, data, value);
+    return this._emitMutation(adapter.setByPriority(key, data, value), key, (resolved) => {
+      if (resolved !== false) this.emit('set', { key, value: resolved, result: resolved });
+    });
   }
 
   all(key = 'all') {
     const adapter = this._ensureAdapter();
 
-    return adapter.all(typeof key === 'string' ? key.toLowerCase() : 'all');
+    if (typeof key !== 'string' || !key.trim()) return adapter.all('all');
+
+    const normalized = key.trim().toLowerCase();
+    if (normalized === 'all' || normalized === 'object' || normalized === 'keys' || normalized === 'values') return adapter.all(normalized);
+
+    return this.get(key);
   }
 
   getAll() {
@@ -683,7 +802,7 @@ class MZRdb extends EventEmitter {
     const adapter = this._ensureAdapter();
 
     if (this.mongo) return 'Remote (MongoDB)';
-    if (this.adapterName === 'redis' || this.adapterName === 'postgres') return `Remote (${this.adapterName})`;
+    if (['redis', 'postgres', 'mysql', 'firebase'].includes(this.adapterName)) return `Remote (${this.adapterName})`;
     if (typeof adapter.getByteSize === 'function') return formatByteSize(adapter.getByteSize());
 
     const dbName = this.options.dbName || 'mzrdb';
@@ -732,10 +851,23 @@ class MZRdb extends EventEmitter {
   }
 
   close() {
-    this.flush();
-    this._disposeCurrentAdapter();
+    this._disposeWebPanel();
 
-    return true;
+    const flushRes = this.flush();
+    const finish = () => {
+      if (!this.adapter) return true;
+
+      if (typeof this.adapter.close === 'function') {
+        const closed = this.adapter.close();
+
+        if (closed && typeof closed.then === 'function') return closed.then(() => true).catch(() => true);
+      };
+
+      return true;
+    };
+
+    if (flushRes && typeof flushRes.then === 'function') return flushRes.then(finish, finish);
+    return finish();
   }
 
   transaction(fn) {
@@ -787,6 +919,39 @@ class MZRdb extends EventEmitter {
     return true;
   }
 
+  async moveFromMongo(source) {
+    this._ensureAdapter();
+
+    let rows = [];
+    if (source && typeof source.all === 'function') rows = await source.all();
+    else if (Array.isArray(source)) rows = source;
+    else if (source && typeof source === 'object') rows = Object.values(source);
+
+    for (const item of rows) {
+      if (item && item.key !== undefined && item.value !== undefined) await this.set(item.key, item.value);
+    }
+
+    return true;
+  }
+
+  path(prefix) {
+    return createScopedDb(this, prefix);
+  }
+
+  registerMigration(nameOrFn, fn) {
+    if (typeof nameOrFn === 'function') {
+      this.migrations.push({ name: nameOrFn.name || `migration_${this.migrations.length + 1}`, fn: nameOrFn });
+
+      return true;
+    };
+
+    if (typeof nameOrFn !== 'string' || !nameOrFn.trim()) throw new TypeError('[mzrdb] Migration name must be a non-empty string.');
+    if (typeof fn !== 'function') throw new TypeError('[mzrdb] Migration handler must be a function.');
+
+    this.migrations.push({ name: nameOrFn, fn });
+    return true;
+  }
+
   uptime() {
     const adapter = this._ensureAdapter();
 
@@ -830,25 +995,33 @@ class MZRdb extends EventEmitter {
   findAndUpdate(key, query, update) {
     const adapter = this._ensureAdapter();
 
-    return adapter.findAndUpdate(key, query, update);
+    return this._emitMutation(adapter.findAndUpdate(key, query, update), key, (resolved) => {
+      if (Array.isArray(resolved) && resolved.length > 0) this.emit('set', { key, result: resolved });
+    });
   }
 
   findAndDelete(key, query) {
     const adapter = this._ensureAdapter();
 
-    return adapter.findAndDelete(key, query);
+    return this._emitMutation(adapter.findAndDelete(key, query), key, (resolved) => {
+      if (Array.isArray(resolved) && resolved.length > 0) this.emit('set', { key, result: resolved });
+    });
   }
 
   findOneAndUpdate(key, query, update) {
     const adapter = this._ensureAdapter();
 
-    return adapter.findOneAndUpdate(key, query, update);
+    return this._emitMutation(adapter.findOneAndUpdate(key, query, update), key, (resolved) => {
+      this.emit('set', { key, result: resolved });
+    });
   }
 
   findOneAndDelete(key, query) {
     const adapter = this._ensureAdapter();
 
-    return adapter.findOneAndDelete(key, query);
+    return this._emitMutation(adapter.findOneAndDelete(key, query), key, (resolved) => {
+      this.emit('set', { key, result: resolved });
+    });
   }
 
   findOne(key, query) {
@@ -864,12 +1037,198 @@ class MZRdb extends EventEmitter {
     throw new Error('tables() is only available with multifile-jsondb adapter');
   }
 
-  migrate(sourcePath) {
+  migrate(sourcePathOrMigrations, context = {}) {
     const adapter = this._ensureAdapter();
-    if (typeof adapter.migrate === 'function') return adapter.migrate(sourcePath);
 
-    throw new Error('migrate() is only available with multifile-jsondb adapter');
+    if (Array.isArray(sourcePathOrMigrations)) {
+      return (async () => {
+        for (const migration of sourcePathOrMigrations) {
+          if (typeof migration === 'function') await migration(this, context);
+          else if (migration && typeof migration.fn === 'function') await migration.fn(this, context);
+        }
+
+        return true;
+      })();
+    };
+
+    if (typeof sourcePathOrMigrations === 'string') {
+      if (typeof adapter.migrate === 'function') return adapter.migrate(sourcePathOrMigrations);
+
+      throw new Error('migrate(sourcePath) is only available with multifile-jsondb adapter');
+    };
+
+    if (this.migrations.length > 0) {
+      const ctx = sourcePathOrMigrations && typeof sourcePathOrMigrations === 'object' ? sourcePathOrMigrations : context;
+
+      return (async () => {
+        for (const migration of this.migrations) {
+          await migration.fn(this, ctx);
+        }
+
+        return true;
+      })();
+    };
+
+    if (typeof adapter.migrate === 'function') return adapter.migrate(sourcePathOrMigrations);
+
+    throw new Error('migrate() requires registered migrations or multifile-jsondb adapter');
   }
+}
+
+const ASYNC_METHODS = [
+  'set', 'get', 'fetch', 'has', 'check', 'type', 'delete', 'del',
+  'ensure', 'update', 'setMany', 'getMany', 'deleteMany',
+  'ttl', 'persist', 'pruneExpired',
+  'add', 'subtract', 'sub', 'push', 'unpush', 'delByPriority', 'setByPriority',
+  'all', 'getAll', 'fetchAll', 'deleteAll', 'clear',
+  'startsWith', 'endsWith', 'includes',
+  'find', 'findOne', 'findAndUpdate', 'findAndDelete', 'findOneAndUpdate', 'findOneAndDelete',
+];
+
+for (const method of ASYNC_METHODS) {
+  MZRdb.prototype[`${method}Async`] = async function (...args) {
+    return await this[method](...args);
+  };
+}
+
+function createScopedDb(db, prefix) {
+  shared.splitSafeKey(prefix, db.seperator);
+
+  const joinKey = (key) => {
+    if (key === undefined || key === null || key === '') throw new TypeError(db._loadMessages().errors.blankName);
+
+    return `${prefix}${db.seperator}${key}`;
+  };
+
+  const applyAllMode = (value, mode = 'all') => {
+    const base = value && typeof value === 'object' ? value : (value === undefined ? {} : value);
+    if (typeof mode !== 'string') return base;
+
+    const normalized = mode.toLowerCase();
+    if (normalized === 'all') return base;
+    if (normalized === 'object') return base && typeof base === 'object' ? Object.entries(base) : [];
+    if (normalized === 'keys') return base && typeof base === 'object' ? Object.keys(base) : [];
+    if (normalized === 'values') return base && typeof base === 'object' ? Object.values(base) : [];
+
+    return db.get(joinKey(mode));
+  };
+
+  const scoped = {
+    set: (key, value, options) => db.set(joinKey(key), value, options),
+    get: (key) => db.get(joinKey(key)),
+    fetch: (key) => db.fetch(joinKey(key)),
+    has: (key) => db.has(joinKey(key)),
+    check: (key) => db.check(joinKey(key)),
+    type: (key) => db.type(joinKey(key)),
+    delete: (key) => db.delete(joinKey(key)),
+    del: (key) => db.del(joinKey(key)),
+    ensure: (key, defaultValue) => db.ensure(joinKey(key), defaultValue),
+    update: (key, updater, options) => db.update(joinKey(key), updater, options),
+    ttl: (key) => db.ttl(joinKey(key)),
+    persist: (key) => db.persist(joinKey(key)),
+    add: (key, value) => db.add(joinKey(key), value),
+    subtract: (key, value) => db.subtract(joinKey(key), value),
+    sub: (key, value) => db.sub(joinKey(key), value),
+    push: (key, value) => db.push(joinKey(key), value),
+    unpush: (key, value) => db.unpush(joinKey(key), value),
+    delByPriority: (key, index) => db.delByPriority(joinKey(key), index),
+    setByPriority: (key, value, index) => db.setByPriority(joinKey(key), value, index),
+    find: (key, query, options) => db.find(joinKey(key), query, options),
+    findOne: (key, query) => db.findOne(joinKey(key), query),
+    findAndUpdate: (key, query, upd) => db.findAndUpdate(joinKey(key), query, upd),
+    findAndDelete: (key, query) => db.findAndDelete(joinKey(key), query),
+    findOneAndUpdate: (key, query, upd) => db.findOneAndUpdate(joinKey(key), query, upd),
+    findOneAndDelete: (key, query) => db.findOneAndDelete(joinKey(key), query),
+    setMany: (entries, options) => {
+      const normalized = Array.isArray(entries) ? entries : Object.entries(entries || {});
+      const prefixed = normalized.map(([k, v]) => [joinKey(k), v]);
+      const res = db.setMany(prefixed, options);
+
+      const mapBack = () => {
+        const out = {};
+
+        for (const [k] of normalized) {
+          out[k] = res[joinKey(k)];
+        }
+
+        return out;
+      };
+
+      if (res && typeof res.then === 'function') {
+        return res.then((resolved) => {
+          const out = {};
+
+          for (const [k] of normalized) {
+            out[k] = resolved[joinKey(k)];
+          }
+
+          return out;
+        });
+      };
+
+      return mapBack();
+    },
+    getMany: (keys) => {
+      if (!Array.isArray(keys)) throw new TypeError('Keys must be an array.');
+
+      const res = db.getMany(keys.map(joinKey));
+      const mapBack = (resolved) => {
+        const out = {};
+
+        for (const k of keys) {
+          out[k] = resolved[joinKey(k)];
+        }
+
+        return out;
+      };
+
+      if (res && typeof res.then === 'function') return res.then(mapBack);
+      return mapBack(res);
+    },
+    deleteMany: (keys) => {
+      if (!Array.isArray(keys)) throw new TypeError('Keys must be an array.');
+
+      return db.deleteMany(keys.map(joinKey));
+    },
+    all: (mode = 'all') => {
+      const res = db.get(prefix);
+      if (res && typeof res.then === 'function') return res.then((val) => applyAllMode(val, mode));
+
+      return applyAllMode(res, mode);
+    },
+    getAll: () => scoped.all('all'),
+    fetchAll: () => scoped.all('all'),
+    deleteAll: (key) => (key ? db.delete(joinKey(key)) : db.delete(prefix)),
+    clear: (key) => scoped.deleteAll(key),
+    startsWith: (p) => {
+      const filterObj = (obj) => Object.keys(obj || {}).filter((k) => k.startsWith(p)).map((k) => ({ key: k, data: obj[k] }));
+      const allRes = scoped.all('all');
+
+      return allRes && typeof allRes.then === 'function' ? allRes.then(filterObj) : filterObj(allRes);
+    },
+    endsWith: (s) => {
+      const filterObj = (obj) => Object.keys(obj || {}).filter((k) => k.endsWith(s)).map((k) => ({ key: k, data: obj[k] }));
+      const allRes = scoped.all('all');
+
+      return allRes && typeof allRes.then === 'function' ? allRes.then(filterObj) : filterObj(allRes);
+    },
+    includes: (sub) => {
+      const filterObj = (obj) => Object.keys(obj || {}).filter((k) => k.includes(sub)).map((k) => ({ key: k, data: obj[k] }));
+      const allRes = scoped.all('all');
+
+      return allRes && typeof allRes.then === 'function' ? allRes.then(filterObj) : filterObj(allRes);
+    },
+    path: (child) => createScopedDb(db, joinKey(child)),
+    on: (...args) => db.on(...args),
+    once: (...args) => db.once(...args),
+    off: (...args) => db.off(...args),
+  };
+
+  for (const method of ASYNC_METHODS) {
+    if (typeof scoped[method] === 'function') scoped[`${method}Async`] = async (...args) => await scoped[method](...args);
+  }
+
+  return scoped;
 }
 
 function createDatabase(options = {}) {

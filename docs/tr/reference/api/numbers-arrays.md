@@ -1,5 +1,5 @@
 # Sayılar ve Diziler
-Sayısal sayaç işlemleri ve dizi yönetimi yardımcıları.
+Sayısal sayaç işlemleri ve dizi yönetimi yardımcıları. Veri değiştiren tüm metotlar `'set'` (veya `subtract` sonucu `<= 0` olduğunda `'delete'`) olayı yayınlar ve `*Async` ikizlerini (`addAsync`, `subtractAsync`, `pushAsync`, `unpushAsync` vb.) destekler.
 
 ## `add(key, value)` {#add}
 ```ts
@@ -19,7 +19,7 @@ const total = db.add('economy.101.coins', 250);
 subtract(key: string, value: number): number | Promise<number>
 ```
 
-Sayısal anahtardan `value` düşer ve güncel değeri döndürür.
+Sayısal anahtardan `value` düşer ve güncel değeri döndürür. Sonuç `<= 0` olduğunda anahtarı siler, `0` döndürür ve `'delete'` olayı yayınlar.
 
 ```js
 db.subtract('economy.101.coins', 50);
@@ -46,7 +46,7 @@ db.push('users.101.inventory', { id: 'sword', power: 15 });
 unpush<T>(key: string, item: T): T[] | Promise<T[]>
 ```
 
-Belirtilen elemanı diziden çıkarır. Yapısal derin eşitlik (deep equal) kullandığı için nesne referansı farklı olsa bile eşdeğer nesneleri siler.
+Belirtilen elemanı diziden çıkarır. Hem senkron hem asenkron adaptörlerde yapısal derin eşitlik (`deepEqual`) kullandığı için nesne referansı farklı olsa bile eşdeğer nesneleri siler.
 
 ```js
 db.unpush('users.101.roles', 'trial');

@@ -1,6 +1,6 @@
 'use strict';
 
-const { atomicWriteFile, encryptText, decryptText } = require('./shared');
+const { atomicWriteFile, encryptText, decryptText, resolveExpiresAt } = require('./shared');
 const path = require('path');
 const fs = require('fs');
 
@@ -58,9 +58,7 @@ class TtlStore {
   set(key, ttlMs) {
     this.load();
 
-    if (typeof ttlMs !== 'number' || !Number.isFinite(ttlMs) || ttlMs <= 0) throw new TypeError('[mzrdb] TTL must be a positive number of milliseconds.');
-
-    this.entries.set(key, Date.now() + ttlMs);
+    this.entries.set(key, resolveExpiresAt(ttlMs));
     this.save();
   }
 

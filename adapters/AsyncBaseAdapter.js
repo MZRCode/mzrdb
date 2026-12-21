@@ -12,6 +12,12 @@ class AsyncBaseAdapter {
     this.message = options.message || { errors: {} };
     this.encryptionKey = options.encryptionKey || null;
     this.readable = Boolean(options.readable);
+    this.noBlankData = Boolean(options.noBlankData);
+    this._onExpire = typeof options.onExpire === 'function' ? options.onExpire : null;
+  }
+
+  _emitExpire(key) {
+    if (this._onExpire) this._onExpire(key);
   }
 
   _err(key, fallback) {
@@ -177,7 +183,7 @@ class AsyncBaseAdapter {
     if (data === undefined) throw new TypeError(this._err('blankData', 'Value is required.'));
 
     const current = await this.get(key);
-    const arr = Array.isArray(current) ? current.filter((x) => x !== data) : [];
+    const arr = Array.isArray(current) ? current.filter((x) => !shared.deepEqual(x, data)) : [];
 
     return this.set(key, arr);
   }

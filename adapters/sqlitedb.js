@@ -35,9 +35,7 @@ class SqliteTtlStore {
   }
 
   set(key, ttlMs) {
-    if (typeof ttlMs !== 'number' || !Number.isFinite(ttlMs) || ttlMs <= 0) throw new TypeError('[mzrdb] TTL must be a positive number of milliseconds.');
-
-    const expiresAt = Date.now() + ttlMs;
+    const expiresAt = shared.resolveExpiresAt(ttlMs);
     this.entries.set(key, expiresAt);
 
     this.db

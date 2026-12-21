@@ -1,12 +1,12 @@
 # Key-Value, Batch & TTL
 Core CRUD operations, atomic helpers, batched writes, and time-to-live (TTL) expiration.
 
-## `set(key, value, options?)` <Badge type="info" text="Emits: set" /> {#set}
+## `set(key, value, options?)` <Badge type="info" text="Emits: set" /> <Badge type="info" text="Async: setAsync" /> {#set}
 ```ts
 set<T>(key: string, value: T, options?: SetOptions): T | Promise<T>
 ```
 
-Stores any JSON-serializable value at `key` (supports nested dot-notation). Preserves `0`, `false`, and `""`. Rejects prototype-pollution segments (`__proto__`, `constructor`, `prototype`) and path traversal (`../`).
+Stores any JSON-serializable value at `key` (supports nested dot-notation). Preserves `0`, `false`, and `""`. Rejects prototype-pollution segments (`__proto__`, `constructor`, `prototype`) and path traversal (`../`). Accepts `{ ttl: number | Date, keepTtl?: boolean }`. In-memory adapters deep-clone values on write and read to prevent reference mutation.
 
 | Parameter | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
@@ -21,12 +21,12 @@ db.set('cooldown.101', true, { ttl: 60_000 });
 
 ---
 
-## `get(key)` <Badge type="info" text="Alias: fetch" /> {#get}
+## `get(key)` <Badge type="info" text="Alias: fetch" /> <Badge type="info" text="Async: getAsync" /> {#get}
 ```ts
 get<T>(key: string): T | undefined | Promise<T | undefined>
 ```
 
-Reads the value stored at `key`, or returns `undefined` if missing or expired. Automatically prunes expired TTL keys.
+Reads the value stored at `key`, or returns `undefined` if missing or expired. Automatically prunes expired TTL keys (emitting `'expire'`) and returns deep-cloned values on in-memory caches.
 
 | Parameter | Type | Description |
 | :--- | :--- | :--- |
@@ -199,7 +199,9 @@ db.persist('cooldown.101');
 pruneExpired(): number | Promise<number>
 ```
 
-Immediately deletes all expired TTL entries across the store and returns the number of purged keys.
+Immediately deletes all expired TTL entries across the store, emits `'expire'` for each purged key, and returns the number of purged keys.
+
+> **Async Twins:** Every method on this page also has an explicit `*Async` variant (`setAsync`, `getAsync`, `fetchAsync`, `hasAsync`, `checkAsync`, `typeAsync`, `deleteAsync`, `delAsync`, `ensureAsync`, `updateAsync`, `setManyAsync`, `getManyAsync`, `deleteManyAsync`, `ttlAsync`, `persistAsync`, `pruneExpiredAsync`) that always returns a `Promise`.
 
 ```js
 const cleaned = db.pruneExpired();

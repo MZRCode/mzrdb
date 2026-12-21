@@ -1,10 +1,12 @@
 'use strict';
 
+const shared = require('../functions/shared');
 const { MZRdb } = require('../file/index');
 const crypto = require('node:crypto');
 const http = require('node:http');
 const path = require('node:path');
 const fs = require('node:fs');
+const os = require('node:os');
 
 const LOOPBACK_HOST_RE = /^(?:127\.0\.0\.1|localhost|\[::1\])(?::\d{1,5})?$/i;
 const LOOPBACK_ORIGIN_RE = /^http:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d{1,5})?$/i;
@@ -27,6 +29,103 @@ function isValidToken(provided, expected) {
 
   if (a.length !== b.length) return false;
   return crypto.timingSafeEqual(a, b);
+}
+
+function sha256Buffer(value) {
+  return crypto.createHash('sha256').update(String(value)).digest();
+}
+
+function safeEqualsSecret(provided, expected) {
+  if (typeof provided !== 'string' || typeof expected !== 'string') return false;
+
+  return crypto.timingSafeEqual(sha256Buffer(provided), sha256Buffer(expected));
+}
+
+function escapeHtml(text) {
+  return String(text).replace(/[&<>"']/g, (ch) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;',
+  }[ch]));
+}
+
+function sanitizeCssColor(value) {
+  if (typeof value !== 'string') return null;
+
+  const trimmed = value.trim();
+  if (/^#[0-9a-fA-F]{3,8}$/.test(trimmed)) return trimmed;
+  if (/^(?:rgb|rgba|hsl|hsla)\(\s*[0-9.%,\s/-]+\)$/i.test(trimmed)) return trimmed;
+
+  return null;
+}
+
+function parseCookies(header) {
+  const cookies = {};
+
+  if (!header || typeof header !== 'string') return cookies;
+
+  for (const part of header.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx === -1) continue;
+
+    const k = part.slice(0, idx).trim();
+    const v = part.slice(idx + 1).trim();
+
+    if (k) {
+      try {
+        cookies[k] = decodeURIComponent(v);
+      } catch {
+        cookies[k] = v;
+      }
+    };
+  }
+
+  return cookies;
+}
+
+function normalizeAllEntries(raw) {
+  if (Array.isArray(raw)) {
+    const out = {};
+
+    for (const item of raw) {
+      if (item && item.key !== undefined) out[item.key] = item.value;
+    }
+
+    return out;
+  };
+
+  return raw && typeof raw === 'object' ? raw : {};
+}
+
+const NON_DISK_ADAPTERS = new Set([
+  'memory', 'memorydb',
+  'redis', 'redisdb',
+  'postgres', 'postgresdb', 'postgresql',
+  'mysql', 'mysqldb',
+  'firebase', 'firebasedb',
+  'mongo', 'mongodb',
+]);
+
+async function createSafetyBackup(db, options = {}) {
+  const data = normalizeAllEntries(await db.all());
+  if (Object.keys(data).length === 0) return null;
+
+  const adapterName = String(db.adapterName || options.adapter || '').toLowerCase();
+  const baseDir = options.backupDir
+    ? path.resolve(options.backupDir)
+    : (options.folder || (db.folder && !NON_DISK_ADAPTERS.has(adapterName))
+      ? path.resolve(options.folder || db.folder || 'mzrdb', '.backups')
+      : path.join(os.tmpdir(), 'mzrdb-backups'));
+
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const backupPath = path.join(baseDir, `pre-delete-all-${stamp}.json`);
+  const json = JSON.stringify(data, null, 2);
+  const payload = db.encryptionKey ? shared.encryptText(json, db.encryptionKey) : json;
+
+  shared.atomicWriteFile(backupPath, payload);
+  return backupPath;
 }
 
 const STUDIO_CSP = [
@@ -60,11 +159,26 @@ const LOCAL_LOGO_SVG = tryReadLocalAsset('logo.svg');
 const LOCAL_FAVICON_ICO = tryReadLocalAsset('favicon.ico');
 
 function renderStudioHtml(meta) {
-  const safeAdapter = String(meta.adapter).replace(/[<>&"']/g, '');
+  const safeAdapter = escapeHtml(meta.adapter || 'jsondb');
+  const safeTitle = escapeHtml(meta.title || 'mzrdb Studio');
   const readonlyFlag = meta.readonly ? 'true' : 'false';
   const faviconSvgHref = LOCAL_FAVICON_SVG ? '/favicon.svg' : REMOTE_FAVICON_SVG;
   const faviconIcoHref = LOCAL_FAVICON_ICO ? '/favicon.ico' : REMOTE_FAVICON_ICO;
   const logoSrc = LOCAL_LOGO_SVG ? '/logo.svg' : REMOTE_LOGO_PNG;
+  const theme = meta.theme && typeof meta.theme === 'object' ? meta.theme : {};
+  const customPrimary = sanitizeCssColor(theme.primary);
+  const customBg = sanitizeCssColor(theme.background);
+  const customSurface = sanitizeCssColor(theme.surface);
+  const customMuted = sanitizeCssColor(theme.muted);
+  const customText = sanitizeCssColor(theme.text);
+
+  const customThemeCss = [
+    customPrimary ? `--focus: ${customPrimary}; --btn-primary-bg: ${customPrimary};` : '',
+    customBg ? `--bg: ${customBg};` : '',
+    customSurface ? `--surface: ${customSurface};` : '',
+    customMuted ? `--muted: ${customMuted};` : '',
+    customText ? `--text: ${customText};` : '',
+  ].filter(Boolean).join(' ');
 
   return `<!doctype html>
 <html lang="en">
@@ -80,7 +194,7 @@ function renderStudioHtml(meta) {
       };
     } catch {}
   </script>
-  <title>mzrdb Studio (${safeAdapter})</title>
+  <title>${safeTitle} (${safeAdapter})</title>
   <link rel="icon" type="image/svg+xml" href="${faviconSvgHref}">
   <link rel="icon" type="image/png" href="${REMOTE_LOGO_PNG}">
   <link rel="shortcut icon" href="${faviconIcoHref}">
@@ -1000,16 +1114,129 @@ function renderStudioHtml(meta) {
           outline: 2px solid Highlight;
         }
       }
+
+      .login-overlay {
+        position: fixed;
+        inset: 0;
+        z-index: 300;
+        display: grid;
+        place-items: center;
+        padding: 1.25rem;
+        background: var(--bg);
+      }
+
+      .login-card {
+        width: min(380px, 100%);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        background: var(--surface);
+        padding: 1.35rem;
+        box-shadow: 0 18px 50px rgba(0, 0, 0, 0.25);
+      }
+
+      .login-card h2 {
+        margin: 0 0 0.35rem;
+        font-size: 1.05rem;
+      }
+
+      .login-card p {
+        margin: 0 0 1rem;
+        font-size: 0.84rem;
+        color: var(--muted);
+      }
+
+      .events-drawer {
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: var(--surface);
+        padding: 0.75rem 0.95rem;
+      }
+
+      .events-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.5rem;
+        margin-bottom: 0.55rem;
+      }
+
+      .events-head h2 {
+        margin: 0;
+        font-size: 0.78rem;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        color: var(--muted);
+      }
+
+      .events-list {
+        display: flex;
+        flex-direction: column;
+        gap: 0.35rem;
+        max-height: 185px;
+        overflow: auto;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 0.78rem;
+      }
+
+      .event-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem;
+        padding: 0.35rem 0.55rem;
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        background: var(--subtle);
+      }
+
+      .event-badge {
+        font-weight: 600;
+        color: var(--focus);
+        text-transform: uppercase;
+        font-size: 0.7rem;
+      }
+
+      .check-row {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        font-size: 0.84rem;
+      }
+
+      .check-row input[type="checkbox"] {
+        width: auto;
+        min-block-size: auto;
+      }
+
+      [hidden] {
+        display: none !important;
+      }
+
+      ${customThemeCss ? `:root { ${customThemeCss} }` : ''}
     }
 
   </style>
 </head>
 <body>
+  <div id="login-screen" class="login-overlay" hidden>
+    <form id="login-form" class="login-card">
+      <h2>${safeTitle}</h2>
+      <p>Enter the panel password or access token to continue.</p>
+      <div class="field">
+        <label for="login-secret">Password / Token</label>
+        <input id="login-secret" type="password" autocomplete="current-password" required placeholder="Secret">
+      </div>
+      <div class="status" id="login-error" role="alert"></div>
+      <div class="dialog-actions">
+        <button type="submit" class="primary">Unlock</button>
+      </div>
+    </form>
+  </div>
   <a href="#main-content" class="skip-link">Skip to content</a>
   <header>
     <h1>
       <img src="${logoSrc}" alt="" width="24" height="24" class="brand-logo">
-      <span>mzrdb <span class="brand-sub">Studio</span></span>
+      <span>${safeTitle}</span>
       <span class="meta-sep" aria-hidden="true">/</span>
       <span class="meta-text" id="meta-adapter">${safeAdapter}</span>
       <span class="meta-sep" aria-hidden="true">·</span>
@@ -1019,6 +1246,22 @@ function renderStudioHtml(meta) {
       <button type="button" id="refresh-btn">
         <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
         Refresh
+      </button>
+      <button type="button" id="events-toggle-btn">
+        <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+        <span>Events (<span id="events-count">0</span>)</span>
+      </button>
+      <button type="button" id="export-btn">
+        <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg>
+        Export
+      </button>
+      <button type="button" id="import-btn">
+        <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M17 8l-5-5-5 5"/><path d="M12 3v12"/></svg>
+        Import
+      </button>
+      <button type="button" class="danger" id="delete-all-btn">
+        <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+        Delete All
       </button>
       <button type="button" id="theme-btn">
         <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg>
@@ -1046,6 +1289,16 @@ function renderStudioHtml(meta) {
         </search>
         <div class="status" id="status-region" aria-live="polite"></div>
       </div>
+
+      <section id="events-drawer" class="events-drawer" hidden>
+        <div class="events-head">
+          <h2>Live Events</h2>
+          <button type="button" class="ghost" id="events-clear-btn">Clear</button>
+        </div>
+        <div id="events-list" class="events-list scroller">
+          <div class="meta-text">No events recorded yet.</div>
+        </div>
+      </section>
 
       <div tabindex="0" role="region" aria-labelledby="table-caption" class="table-wrapper scroller">
         <table>
@@ -1104,6 +1357,28 @@ function renderStudioHtml(meta) {
     </form>
   </dialog>
 
+  <dialog id="import-dialog" aria-labelledby="import-title">
+    <h1 id="import-title">Import JSON</h1>
+    <form id="import-form" method="dialog">
+      <div class="field">
+        <label for="import-file">Load .json file (optional)</label>
+        <input id="import-file" type="file" accept=".json,application/json">
+      </div>
+      <div class="field">
+        <label for="import-json">JSON Object</label>
+        <textarea id="import-json" spellcheck="false" required placeholder='{"users":{"1":{"name":"Ada"}}}'></textarea>
+      </div>
+      <label class="check-row">
+        <input id="import-replace" type="checkbox">
+        <span>Replace existing database data</span>
+      </label>
+      <div class="dialog-actions">
+        <button type="button" id="import-cancel">Cancel</button>
+        <button type="submit" class="primary">Import</button>
+      </div>
+    </form>
+  </dialog>
+
   <span id="ctx-anchor" class="menu-anchor" aria-hidden="true"></span>
   <div id="ctx-menu" popover="auto" role="menu" aria-label="Context menu" class="ctx-menu"></div>
 
@@ -1115,16 +1390,32 @@ function renderStudioHtml(meta) {
     let activePath = '';
     let pendingDeleteKeys = [];
     let pendingDeleteLabel = '';
+    let pendingDeleteAll = false;
+    let lastEventId = 0;
+    let totalEventCount = 0;
+    let eventsPollTimer = null;
     const collapsedNodes = new Set();
 
+    const loginScreen = document.getElementById('login-screen');
+    const loginForm = document.getElementById('login-form');
+    const loginSecret = document.getElementById('login-secret');
+    const loginError = document.getElementById('login-error');
     const statusEl = document.getElementById('status-region');
     const captionEl = document.getElementById('table-caption');
     const rowsBody = document.getElementById('rows-body');
     const tableList = document.getElementById('table-list');
     const searchInput = document.getElementById('search-input');
     const newKeyBtn = document.getElementById('new-key-btn');
+    const exportBtn = document.getElementById('export-btn');
+    const importBtn = document.getElementById('import-btn');
+    const deleteAllBtn = document.getElementById('delete-all-btn');
+    const eventsToggleBtn = document.getElementById('events-toggle-btn');
+    const eventsDrawer = document.getElementById('events-drawer');
+    const eventsListEl = document.getElementById('events-list');
+    const eventsCountEl = document.getElementById('events-count');
     const editDialog = document.getElementById('edit-dialog');
     const deleteDialog = document.getElementById('delete-dialog');
+    const importDialog = document.getElementById('import-dialog');
     const editValueEl = document.getElementById('edit-value');
     const editHighlightEl = document.getElementById('edit-highlight');
     const editModeEl = document.getElementById('edit-mode');
@@ -1134,6 +1425,8 @@ function renderStudioHtml(meta) {
 
     if (READONLY) {
       newKeyBtn.hidden = true;
+      importBtn.hidden = true;
+      deleteAllBtn.hidden = true;
     };
 
     function setStatus(msg) {
@@ -1696,6 +1989,7 @@ function renderStudioHtml(meta) {
     }
 
     function openDelete(key) {
+      pendingDeleteAll = false;
       pendingDeleteKeys = [key];
       pendingDeleteLabel = '"' + key + '"';
       document.getElementById('delete-title').textContent = 'Delete key?';
@@ -1707,11 +2001,22 @@ function renderStudioHtml(meta) {
       const matched = Object.keys(allEntries).filter((k) => k === prefix || k.startsWith(prefix + separator));
       if (matched.length === 0) return;
 
+      pendingDeleteAll = false;
       pendingDeleteKeys = matched;
       pendingDeleteLabel = '"' + prefix + '" (' + matched.length + ' keys)';
       document.getElementById('delete-title').textContent = 'Delete group?';
       document.getElementById('delete-msg').textContent =
         'Permanently delete ' + matched.length + ' key' + (matched.length === 1 ? '' : 's') + ' under "' + prefix + '"?';
+      deleteDialog.showModal();
+    }
+
+    function openDeleteAll() {
+      pendingDeleteAll = true;
+      pendingDeleteKeys = [];
+      pendingDeleteLabel = 'all database entries';
+      document.getElementById('delete-title').textContent = 'Delete all data?';
+      document.getElementById('delete-msg').textContent =
+        'A JSON backup will be saved in .backups/ before permanently clearing all keys and tables.';
       deleteDialog.showModal();
     }
 
@@ -1967,6 +2272,7 @@ function renderStudioHtml(meta) {
       editDialog.close();
 
       await fetchData();
+      await pollEvents();
       setStatus('Saved "' + key + '".');
     });
 
@@ -1975,7 +2281,30 @@ function renderStudioHtml(meta) {
 
       deleteDialog.returnValue = '';
 
-      if (choice !== 'confirm' || pendingDeleteKeys.length === 0) return;
+      if (choice !== 'confirm') return;
+
+      if (pendingDeleteAll) {
+        pendingDeleteAll = false;
+        const res = await fetch('/api/delete-all', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-MZRDB-Token': CSRF_TOKEN,
+          },
+          body: '{}',
+        });
+
+        if (res.ok) {
+          const payload = await res.json().catch(() => ({}));
+          activePath = '';
+          await fetchData();
+          await pollEvents();
+          setStatus(payload.backupPath ? 'Deleted all entries. Backup: ' + payload.backupPath : 'Deleted all entries.');
+        };
+        return;
+      };
+
+      if (pendingDeleteKeys.length === 0) return;
 
       const keysToDelete = pendingDeleteKeys.slice();
       const label = pendingDeleteLabel;
@@ -2000,8 +2329,156 @@ function renderStudioHtml(meta) {
         };
 
         await fetchData();
+        await pollEvents();
         setStatus('Deleted ' + label + '.');
       };
+    });
+
+    exportBtn.addEventListener('click', async () => {
+      const res = await fetch('/api/export', {
+        headers: { 'X-MZRDB-Token': CSRF_TOKEN },
+      });
+
+      if (!res.ok) {
+        setStatus('Export failed (' + res.status + ').');
+        return;
+      };
+
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'mzrdb-export.json';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      setStatus('Exported JSON.');
+    });
+
+    importBtn.addEventListener('click', () => {
+      document.getElementById('import-file').value = '';
+      document.getElementById('import-json').value = '';
+      document.getElementById('import-replace').checked = false;
+      importDialog.showModal();
+    });
+
+    document.getElementById('import-cancel').addEventListener('click', () => importDialog.close());
+
+    document.getElementById('import-file').addEventListener('change', async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+
+      document.getElementById('import-json').value = await file.text();
+    });
+
+    document.getElementById('import-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      let parsed;
+      try {
+        parsed = JSON.parse(document.getElementById('import-json').value);
+      } catch {
+        setStatus('Error: Import payload must be valid JSON.');
+        return;
+      }
+
+      const replace = document.getElementById('import-replace').checked;
+      const res = await fetch('/api/import', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-MZRDB-Token': CSRF_TOKEN,
+        },
+        body: JSON.stringify({ data: parsed, replace }),
+      });
+
+      if (!res.ok) {
+        const err = await res.json();
+        setStatus('Error: ' + err.error);
+        return;
+      };
+
+      importDialog.close();
+      await fetchData();
+      await pollEvents();
+      setStatus('Imported JSON.');
+    });
+
+    deleteAllBtn.addEventListener('click', openDeleteAll);
+
+    eventsToggleBtn.addEventListener('click', () => {
+      eventsDrawer.hidden = !eventsDrawer.hidden;
+    });
+
+    document.getElementById('events-clear-btn').addEventListener('click', () => {
+      totalEventCount = 0;
+      eventsCountEl.textContent = '0';
+      eventsListEl.innerHTML = '<div class="meta-text">No events recorded yet.</div>';
+    });
+
+    async function pollEvents() {
+      try {
+        const res = await fetch('/api/events?after=' + lastEventId, {
+          headers: { 'X-MZRDB-Token': CSRF_TOKEN },
+        });
+        if (!res.ok) return;
+
+        const payload = await res.json();
+        const items = Array.isArray(payload.events) ? payload.events : [];
+        if (items.length === 0) return;
+
+        if (totalEventCount === 0) eventsListEl.textContent = '';
+
+        for (const ev of items) {
+          lastEventId = Math.max(lastEventId, ev.id);
+          totalEventCount += 1;
+
+          const row = document.createElement('div');
+          row.className = 'event-row';
+
+          const left = document.createElement('span');
+          const badge = document.createElement('span');
+          badge.className = 'event-badge';
+          badge.textContent = ev.type;
+          left.append(badge, document.createTextNode(ev.key ? ' ' + ev.key : ' (all)'));
+
+          const time = document.createElement('span');
+          time.className = 'meta-text';
+          time.textContent = new Date(ev.at).toLocaleTimeString();
+
+          row.append(left, time);
+          eventsListEl.prepend(row);
+        }
+
+        while (eventsListEl.children.length > 100) {
+          eventsListEl.lastElementChild.remove();
+        }
+
+        eventsCountEl.textContent = String(totalEventCount);
+      } catch {}
+    }
+
+    loginForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      loginError.textContent = '';
+      const res = await fetch('/api/login', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-MZRDB-Token': CSRF_TOKEN,
+        },
+        body: JSON.stringify({ password: loginSecret.value }),
+      });
+
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        loginError.textContent = err.error || 'Authentication failed.';
+        return;
+      };
+
+      loginSecret.value = '';
+      loginScreen.hidden = true;
+      await initStudio();
     });
 
     document.getElementById('theme-btn').addEventListener('click', () => {
@@ -2024,7 +2501,35 @@ function renderStudioHtml(meta) {
       };
     });
 
-    fetchData();
+    async function initStudio() {
+      try {
+        const res = await fetch('/api/state', {
+          headers: { 'X-MZRDB-Token': CSRF_TOKEN },
+        });
+        if (res.ok) {
+          const state = await res.json();
+          if (state.authRequired && !state.authenticated) {
+            loginScreen.hidden = false;
+            return;
+          };
+
+          const actions = state.actions || {};
+          exportBtn.hidden = actions.export === false;
+          importBtn.hidden = READONLY || actions.import === false;
+          deleteAllBtn.hidden = READONLY || actions.deleteAll === false;
+
+          await fetchData();
+          await pollEvents();
+          if (eventsPollTimer) clearInterval(eventsPollTimer);
+          eventsPollTimer = setInterval(pollEvents, Number(state.pollingInterval || 1500));
+          return;
+        };
+      } catch {}
+
+      await fetchData();
+    }
+
+    initStudio();
   </script>
 </body>
 </html>`;
@@ -2054,19 +2559,75 @@ function readJsonBody(req) {
 
 function createStudioServer(options = {}) {
   const readonly = Boolean(options.readonly);
-  const adapterName = options.adapter || 'multifile-jsondb';
-  const separator = options.separator || '.';
-  const csrfToken = crypto.randomBytes(24).toString('hex');
+  const ownsDb = !options.db;
+  const adapterName = options.adapter || (options.db ? options.db.adapterName : 'multifile-jsondb') || 'multifile-jsondb';
+  const separator = options.separator || (options.db ? options.db.seperator : '.') || '.';
+  const title = String(options.title || 'mzrdb Studio');
+  const authSecret = options.token || options.password || null;
+  const pollingInterval = Number(options.pollingInterval || 1500);
+  const actions = {
+    import: true,
+    export: true,
+    deleteAll: true,
+    ...(options.actions || {}),
+  };
 
-  const db = new MZRdb({
+  const theme = options.theme && typeof options.theme === 'object' ? options.theme : {};
+  const bindHost = options.host || '127.0.0.1';
+  const isLoopbackOnly = LOOPBACK_HOST_RE.test(bindHost);
+
+  const csrfToken = crypto.randomBytes(24).toString('hex');
+  const sessionSecret = crypto.randomBytes(24).toString('hex');
+  const expectedCookieSig = authSecret
+    ? crypto.createHmac('sha256', sessionSecret).update(String(authSecret)).digest('hex')
+    : null;
+
+  const db = options.db || new MZRdb({
     adapter: adapterName,
     folder: options.folder || 'mzrdb',
     file: options.file || 'mzrdb',
     separator,
     readable: true,
     encryptionKey: options.encryptionKey || null,
+    url: options.url,
+    tableName: options.tableName,
+    adapterOptions: options.adapterOptions,
     showSupportLink: false,
   });
+
+  const events = [];
+  let nextEventId = 1;
+  const boundListeners = [];
+
+  for (const evName of ['set', 'delete', 'clear', 'expire']) {
+    if (db && typeof db.on === 'function') {
+      const listener = (payload) => {
+        events.push({
+          id: nextEventId++,
+          type: evName,
+          key: payload && payload.key ? payload.key : undefined,
+          at: new Date().toISOString(),
+        });
+
+        if (events.length > 250) events.shift();
+      };
+
+      boundListeners.push({ evName, listener });
+      db.on(evName, listener);
+    };
+  }
+
+  const isSessionAuthenticated = (req) => {
+    if (!authSecret) return true;
+
+    const authHeader = req.headers.authorization || '';
+    if (authHeader.startsWith('Bearer ') && safeEqualsSecret(authHeader.slice(7), authSecret)) return true;
+
+    const cookies = parseCookies(req.headers.cookie);
+    if (!cookies.mzrdb_studio_auth || !expectedCookieSig) return false;
+
+    return isValidToken(cookies.mzrdb_studio_auth, expectedCookieSig);
+  };
 
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://127.0.0.1');
@@ -2088,21 +2649,71 @@ function createStudioServer(options = {}) {
     };
 
     try {
-      if (!isAllowedHost(req.headers.host)) return sendJson(403, { error: 'Forbidden host header.' });
+      if (isLoopbackOnly && !isAllowedHost(req.headers.host)) return sendJson(403, { error: 'Forbidden host header.' });
 
       if (url.pathname.startsWith('/api/')) {
-        if (!isAllowedOrigin(req.headers.origin)) return sendJson(403, { error: 'Cross-origin requests are not allowed.' });
+        if (isLoopbackOnly && !isAllowedOrigin(req.headers.origin)) return sendJson(403, { error: 'Cross-origin requests are not allowed.' });
+
+        if (!isLoopbackOnly && req.headers.origin) {
+          try {
+            if (new URL(req.headers.origin).host !== req.headers.host) return sendJson(403, { error: 'Cross-origin requests are not allowed.' });
+          } catch {
+            return sendJson(403, { error: 'Cross-origin requests are not allowed.' });
+          }
+        };
 
         const fetchSite = req.headers['sec-fetch-site'];
         if (fetchSite && fetchSite !== 'same-origin' && fetchSite !== 'none') return sendJson(403, { error: 'Cross-site requests are not allowed.' });
 
-        if (!isValidToken(req.headers['x-mzrdb-token'], csrfToken)) return sendJson(403, { error: 'Missing or invalid Studio session token.' });
+        const authHeader = req.headers.authorization || '';
+        const hasValidBearer = Boolean(
+          authSecret && authHeader.startsWith('Bearer ') && safeEqualsSecret(authHeader.slice(7), authSecret)
+        );
 
         if (req.method === 'POST') {
           const contentType = String(req.headers['content-type'] || '').toLowerCase();
 
           if (!contentType.includes('application/json')) return sendJson(415, { error: 'Content-Type must be application/json.' });
         };
+
+        if (req.method === 'POST' && url.pathname === '/api/login') {
+          const body = await readJsonBody(req);
+          const candidate = body.password !== undefined ? body.password : body.token;
+
+          if (!authSecret || safeEqualsSecret(String(candidate || ''), authSecret)) {
+            const headers = {
+              ...baseSecurityHeaders,
+              'Content-Type': 'application/json; charset=utf-8',
+              'Cache-Control': 'no-store',
+            };
+
+            if (expectedCookieSig) headers['Set-Cookie'] = `mzrdb_studio_auth=${expectedCookieSig}; Path=/; HttpOnly; SameSite=Strict`;
+
+            res.writeHead(200, headers);
+            res.end(JSON.stringify({ ok: true }));
+
+            return;
+          };
+
+          return sendJson(401, { error: 'Invalid password or token.' });
+        };
+
+        if (!hasValidBearer && !isValidToken(req.headers['x-mzrdb-token'], csrfToken)) return sendJson(403, { error: 'Missing or invalid Studio session token.' });
+
+        if (req.method === 'GET' && url.pathname === '/api/state') {
+          return sendJson(200, {
+            adapter: adapterName,
+            separator,
+            title,
+            readonly,
+            authRequired: Boolean(authSecret),
+            authenticated: isSessionAuthenticated(req),
+            pollingInterval,
+            actions,
+          });
+        };
+
+        if (!isSessionAuthenticated(req)) return sendJson(401, { error: 'Authentication required.' });
       };
 
       if (req.method === 'GET' && url.pathname === '/') {
@@ -2113,7 +2724,7 @@ function createStudioServer(options = {}) {
           'Cache-Control': 'no-store',
         });
 
-        res.end(renderStudioHtml({ adapter: adapterName, readonly, csrfToken }));
+        res.end(renderStudioHtml({ adapter: adapterName, title, readonly, csrfToken, theme }));
 
         return;
       };
@@ -2152,8 +2763,9 @@ function createStudioServer(options = {}) {
       };
 
       if (req.method === 'GET' && url.pathname === '/api/data') {
-        const data = db.all();
-        const tables = typeof db.adapter?.tables === 'function' ? db.tables() : db.all('keys');
+        const rawAll = await db.all();
+        const data = normalizeAllEntries(rawAll);
+        const tables = typeof db.adapter?.tables === 'function' ? await db.tables() : Object.keys(data);
 
         sendJson(200, {
           adapter: adapterName,
@@ -2166,11 +2778,37 @@ function createStudioServer(options = {}) {
         return;
       };
 
+      if (req.method === 'GET' && url.pathname === '/api/events') {
+        const after = Number(url.searchParams.get('after') || 0);
+
+        sendJson(200, { ok: true, events: events.filter((ev) => ev.id > after) });
+
+        return;
+      };
+
+      if (req.method === 'GET' && url.pathname === '/api/export') {
+        if (actions.export === false) return sendJson(403, { error: 'Export is disabled.' });
+
+        const rawAll = await db.all();
+        const data = normalizeAllEntries(rawAll);
+
+        res.writeHead(200, {
+          ...baseSecurityHeaders,
+          'Content-Type': 'application/json; charset=utf-8',
+          'Content-Disposition': 'attachment; filename="mzrdb-export.json"',
+          'Cache-Control': 'no-store',
+        });
+
+        res.end(JSON.stringify(data, null, 2));
+
+        return;
+      };
+
       if (req.method === 'POST' && url.pathname === '/api/set') {
         if (readonly) return sendJson(403, { error: 'Studio is running in read-only mode.' });
 
         const body = await readJsonBody(req);
-        const value = db.set(body.key, body.value, body.ttl ? { ttl: body.ttl } : undefined);
+        const value = await db.set(body.key, body.value, body.ttl ? { ttl: body.ttl } : undefined);
 
         sendJson(200, { ok: true, key: body.key, value });
         return;
@@ -2180,7 +2818,7 @@ function createStudioServer(options = {}) {
         if (readonly) return sendJson(403, { error: 'Studio is running in read-only mode.' });
 
         const body = await readJsonBody(req);
-        const deleted = db.delete(body.key);
+        const deleted = await db.delete(body.key);
 
         sendJson(200, { ok: true, deleted });
         return;
@@ -2191,9 +2829,47 @@ function createStudioServer(options = {}) {
 
         const body = await readJsonBody(req);
         const keys = Array.isArray(body.keys) ? body.keys : [];
-        const deleted = db.deleteMany(keys);
+        const deleted = await db.deleteMany(keys);
 
         sendJson(200, { ok: true, deleted });
+        return;
+      };
+
+      if (req.method === 'POST' && url.pathname === '/api/delete-all') {
+        if (readonly) return sendJson(403, { error: 'Studio is running in read-only mode.' });
+        if (actions.deleteAll === false) return sendJson(403, { error: 'deleteAll is disabled.' });
+
+        const backupPath = actions.backupOnDeleteAll !== false && options.backupOnDeleteAll !== false
+          ? await createSafetyBackup(db, options)
+          : null;
+
+        await db.deleteAll();
+
+        sendJson(200, { ok: true, backupPath });
+
+        return;
+      };
+
+      if (req.method === 'POST' && url.pathname === '/api/import') {
+        if (readonly) return sendJson(403, { error: 'Studio is running in read-only mode.' });
+        if (actions.import === false) return sendJson(403, { error: 'Import is disabled.' });
+
+        const body = await readJsonBody(req);
+        if (!body.data || typeof body.data !== 'object' || Array.isArray(body.data)) return sendJson(400, { error: 'Import data must be a plain JSON object.' });
+
+        let backupPath = null;
+        if (body.replace) {
+          backupPath = actions.backupOnDeleteAll !== false && options.backupOnDeleteAll !== false
+            ? await createSafetyBackup(db, options)
+            : null;
+
+          await db.deleteAll();
+        };
+
+        await db.setMany(body.data);
+
+        sendJson(200, { ok: true, backupPath });
+
         return;
       };
 
@@ -2204,20 +2880,26 @@ function createStudioServer(options = {}) {
   });
 
   server.on('close', () => {
-    db.close();
+    for (const { evName, listener } of boundListeners) {
+      if (db && typeof db.off === 'function') db.off(evName, listener);
+    }
+
+    if (ownsDb) Promise.resolve(db.close()).catch(() => { });
   });
 
   return { server, db, csrfToken };
 }
 
 function startStudioServer(options = {}) {
-  const port = Number(options.port || 4545);
+  const port = options.port !== undefined ? Number(options.port) : 4545;
+  const host = options.host || '127.0.0.1';
   const { server } = createStudioServer(options);
 
-  server.listen(port, '127.0.0.1', () => {
+  server.listen(port, host, () => {
     const addr = server.address();
+    const displayHost = host === '0.0.0.0' ? '127.0.0.1' : host;
 
-    console.log(`mzrdb Studio listening at http://127.0.0.1:${addr.port} (${options.adapter || 'multifile-jsondb'})`);
+    console.log(`mzrdb Studio listening at http://${displayHost}:${addr.port} (${options.adapter || 'multifile-jsondb'})`);
   });
 
   return server;

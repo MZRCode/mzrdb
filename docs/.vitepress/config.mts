@@ -3,7 +3,7 @@ import { defineConfig } from 'vitepress';
 const SITE_URL = process.env.DOCS_SITE_URL || 'https://mzrdb.js.org';
 const TITLE = 'mzrdb - Multi-Adapter Node.js & TypeScript Database';
 const DESCRIPTION =
-  'Lightweight, multi-adapter Node.js & TypeScript database module supporting single-file JSON, table-split MultiFile JSON, SQLite, Redis, PostgreSQL, BSON, YAML, Memory, and MongoDB with a single unified interface.';
+  'Lightweight, multi-adapter Node.js & TypeScript database module supporting single-file JSON, table-split MultiFile JSON, SQLite, Redis, PostgreSQL, MySQL, Firebase, BSON, YAML, Memory, and MongoDB with a single unified interface.';
 
 const softwareJsonLd = JSON.stringify({
   '@context': 'https://schema.org',
@@ -14,7 +14,7 @@ const softwareJsonLd = JSON.stringify({
   programmingLanguage: ['JavaScript', 'TypeScript'],
   runtimePlatform: 'Node.js >= 18',
   license: 'https://opensource.org/licenses/MIT',
-  softwareVersion: '2.0.1',
+  softwareVersion: '2.1.0',
   author: {
     '@type': 'Person',
     name: 'mzrdev',
@@ -131,7 +131,7 @@ export default defineConfig({
       lang: 'tr-TR',
       link: '/tr/',
       description:
-        'Node.js ve TypeScript için tek arayüz üzerinden tek dosya JSON, tablo bazlı MultiFile JSON, SQLite, Redis, PostgreSQL, BSON, YAML, Memory ve MongoDB destekleyen veritabanı modülü.',
+        'Node.js ve TypeScript için tek arayüz üzerinden tek dosya JSON, tablo bazlı MultiFile JSON, SQLite, Redis, PostgreSQL, MySQL, Firebase, BSON, YAML, Memory ve MongoDB destekleyen veritabanı modülü.',
       themeConfig: {
         nav: [
           { text: 'Başlangıç', link: '/tr/guide/getting-started' },

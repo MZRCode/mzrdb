@@ -1,5 +1,5 @@
 # Numbers & Arrays
-Numeric counter operations and array list helpers.
+Numeric counter operations and array list helpers. All mutating methods emit `'set'` (or `'delete'` when `subtract` reaches `<= 0`) and provide `*Async` variants (`addAsync`, `subtractAsync`, `pushAsync`, `unpushAsync`, etc.).
 
 ## `add(key, value)` {#add}
 ```ts
@@ -24,7 +24,7 @@ const total = db.add('economy.101.coins', 250);
 subtract(key: string, value: number): number | Promise<number>
 ```
 
-Subtracts `value` from a numeric key and returns the updated number.
+Subtracts `value` from a numeric key and returns the updated number. When the result is `<= 0`, the key is deleted, `0` is returned, and `'delete'` is emitted.
 
 ```js
 db.subtract('economy.101.coins', 50);
@@ -56,7 +56,7 @@ db.push('users.101.inventory', { id: 'sword', power: 15 });
 unpush<T>(key: string, item: T): T[] | Promise<T[]>
 ```
 
-Removes matching elements from an array key using structural deep equality (works on objects as well as primitives).
+Removes matching elements from an array key using structural deep equality across both sync and async adapters (works on objects as well as primitives).
 
 ```js
 db.unpush('users.101.roles', 'trial');

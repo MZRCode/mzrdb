@@ -4,7 +4,7 @@ layout: home
 hero:
   name: mzrdb
   text: Yerel ve Bulut Node.js Veritabanları İçin Tek Arayüz
-  tagline: Sıfır bağımlılıklı JSON veya tablo bazlı MultiFile JSON ile başlayın. Kodunuzu baştan yazmadan SQLite, Redis, PostgreSQL ya da MongoDB'ye geçebilirsiniz.
+  tagline: Sıfır bağımlılıklı JSON veya tablo bazlı MultiFile JSON ile başlayın. Kodunuzu baştan yazmadan SQLite, Redis, PostgreSQL, MySQL, Firebase ya da MongoDB'ye geçebilirsiniz.
   image:
     src: /logo.svg
     alt: mzrdb
@@ -22,12 +22,12 @@ hero:
 features:
   - title: Tablo Bazlı MultiFile JSON
     details: Tek büyük JSON dosyasını atomik tablo dosyalarına (users.json, config.json) böler, Türkçe ve Latin dışı dosya adlarını da otomatik normalize eder.
-  - title: Yerleşik SQLite, Redis ve PostgreSQL
-    details: Node 22.5+ üzerinde C++ derlemesi gerektirmeden yerleşik node:sqlite WAL moduyla çalışır. Ayrıca redisdb, postgresdb ve memorydb adaptörlerini de içerir.
-  - title: TTL, Şifreleme ve Transaction
-    details: Süreli anahtarlar ({ ttl }), AES-256-GCM şifreleme, atomik transaction(fn) geri alma (rollback) ve MongoDB tarzı filtreleme ($gt, $in, sort, limit) içerir.
-  - title: CLI, Studio Web UI ve MCP
-    details: npx mzrdb studio ile yerel veritabanınızı tarayıcıda görüntüleyin veya npx mzrdb mcp ile yapay zekâ ajanlarına bağlayın.
+  - title: Yerleşik SQLite, Redis, SQL ve Firebase
+    details: Node 22.5+ üzerinde C++ derlemesi gerektirmeden yerleşik node:sqlite WAL moduyla çalışır. Ayrıca redisdb, postgresdb, mysqldb, firebasedb ve memorydb adaptörlerini de içerir.
+  - title: TTL, Şifreleme, Scoped Path ve Transaction
+    details: 'Süreli anahtarlar ({ ttl: ms | Date }, expire olayı), AES-256-GCM şifreleme, db.path() alt kapsamları, atomik transaction(fn) geri alma ve MongoDB tarzı sorgular içerir.'
+  - title: Gömülü Web Panel, Studio UI, CLI ve MCP
+    details: db.setWebPanel() ile uygulama içinden panel açın, npx mzrdb studio (canlı olaylar, import/export, şifreli giriş) kullanın veya npx mzrdb mcp ile yapay zekâ ajanlarına bağlayın.
 ---
 
 ## Saniyeler İçinde Kurulum

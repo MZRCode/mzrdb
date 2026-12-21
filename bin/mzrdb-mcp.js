@@ -86,33 +86,34 @@ function createMcpTools(allowWrite) {
   return tools;
 }
 
-function handleToolCall(db, allowWrite, name, args = {}) {
+async function handleToolCall(db, allowWrite, name, args = {}) {
   switch (name) {
     case 'mzrdb_stats': {
       const payload = {
         version: db.version,
         adapter: db.adapterName,
         size: db.size,
-        objects: db.length('object'),
+        objects: await db.length('object'),
       };
 
-      if (db.options.dbName && typeof db.adapter?.tables === 'function') payload.tables = db.tables();
+      if (db.options.dbName && typeof db.adapter?.tables === 'function') payload.tables = await db.tables();
       return payload;
     }
     case 'mzrdb_tables':
-      return typeof db.adapter?.tables === 'function' ? db.tables() : db.all('keys');
+      return typeof db.adapter?.tables === 'function' ? await db.tables() : await db.all('keys');
     case 'mzrdb_get':
-      return { key: args.key, value: db.get(args.key) ?? null };
+      return { key: args.key, value: (await db.get(args.key)) ?? null };
     case 'mzrdb_keys': {
       const mode = args.mode || 'all';
-      if (mode === 'startsWith') return db.startsWith(args.pattern);
-      if (mode === 'endsWith') return db.endsWith(args.pattern);
-      if (mode === 'includes') return db.includes(args.pattern);
 
-      return db.all('keys');
+      if (mode === 'startsWith') return await db.startsWith(args.pattern);
+      if (mode === 'endsWith') return await db.endsWith(args.pattern);
+      if (mode === 'includes') return await db.includes(args.pattern);
+
+      return await db.all('keys');
     }
     case 'mzrdb_find':
-      return db.find(args.key, args.query, {
+      return await db.find(args.key, args.query, {
         sort: args.sort,
         limit: args.limit,
         skip: args.skip,
@@ -122,12 +123,12 @@ function handleToolCall(db, allowWrite, name, args = {}) {
 
       const opts = args.ttl ? { ttl: args.ttl } : undefined;
 
-      return { key: args.key, value: db.set(args.key, args.value, opts) };
+      return { key: args.key, value: await db.set(args.key, args.value, opts) };
     }
     case 'mzrdb_delete': {
       if (!allowWrite) throw new Error('Write access is disabled. Start MCP server with --write to allow writes.');
 
-      return { key: args.key, deleted: db.delete(args.key) };
+      return { key: args.key, deleted: await db.delete(args.key) };
     }
     default:
       throw new Error(`Unknown tool: ${name}`);
@@ -143,6 +144,9 @@ function startMcpServer(options = {}) {
     file: options.file || 'mzrdb',
     separator: options.separator || '.',
     encryptionKey: options.encryptionKey || null,
+    url: options.url,
+    tableName: options.tableName,
+    adapterOptions: options.adapterOptions,
     showSupportLink: false,
   });
 
@@ -153,7 +157,7 @@ function startMcpServer(options = {}) {
     process.stdout.write(`${JSON.stringify(msg)}\n`);
   }
 
-  rl.on('line', (line) => {
+  rl.on('line', async (line) => {
     const trimmed = line.trim();
     if (!trimmed) return;
 
@@ -185,7 +189,7 @@ function startMcpServer(options = {}) {
       } else if (method === 'tools/list') {
         send({ jsonrpc: '2.0', id, result: { tools } });
       } else if (method === 'tools/call') {
-        const result = handleToolCall(db, allowWrite, params?.name, params?.arguments);
+        const result = await handleToolCall(db, allowWrite, params?.name, params?.arguments);
 
         send({
           jsonrpc: '2.0',
@@ -211,7 +215,7 @@ function startMcpServer(options = {}) {
   });
 
   rl.on('close', () => {
-    db.close();
+    Promise.resolve(db.close()).catch(() => { });
   });
 }
 

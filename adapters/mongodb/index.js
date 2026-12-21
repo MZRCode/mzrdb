@@ -223,7 +223,7 @@ class MongoDB extends Base {
     if (data === undefined) throw new TypeError(this._err('blankData', 'Data is required.'));
 
     const current = await this.get(key);
-    const arr = Array.isArray(current) ? current.filter((x) => x !== data) : [];
+    const arr = Array.isArray(current) ? current.filter((x) => !shared.deepEqual(x, data)) : [];
 
     return this.set(key, arr);
   }

@@ -8,6 +8,71 @@ const FORBIDDEN_SEGMENTS = new Set(['__proto__', 'constructor', 'prototype']);
 const derivedKeyCache = new Map();
 
 /**
+ * Checks deep structural equality between two JSON-like values.
+ * @param {unknown} a
+ * @param {unknown} b
+ * @returns {boolean}
+ */
+function deepEqual(a, b) {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+
+  const keysA = Object.keys(a);
+  const keysB = Object.keys(b);
+  if (keysA.length !== keysB.length) return false;
+
+  return keysA.every((k) => Object.prototype.hasOwnProperty.call(b, k) && deepEqual(a[k], b[k]));
+}
+
+/**
+ * Returns a deep clone so callers cannot mutate in-memory caches/stores by reference.
+ * @template T
+ * @param {T} value
+ * @returns {T}
+ */
+function cloneValue(value) {
+  if (value === null || typeof value !== 'object') return value;
+
+  try {
+    return structuredClone(value);
+  } catch {
+    return JSON.parse(JSON.stringify(value));
+  }
+}
+
+/**
+ * Converts a TTL duration (positive ms) or Date into an epoch expiration timestamp in ms.
+ * @param {number | Date} ttl
+ * @returns {number}
+ */
+function resolveExpiresAt(ttl) {
+  if (ttl instanceof Date) {
+    const ts = ttl.getTime();
+
+    if (!Number.isFinite(ts)) throw new TypeError('[mzrdb] TTL Date must be a valid Date.');
+
+    return ts;
+  };
+
+  if (typeof ttl !== 'number' || !Number.isFinite(ttl) || ttl <= 0) throw new TypeError('[mzrdb] TTL must be a positive number of milliseconds or a Date.');
+  return Date.now() + Math.ceil(ttl);
+}
+
+/**
+ * Sanitizes a SQL table identifier to alphanumeric and underscore characters.
+ * @param {string} name
+ * @param {string} [fallback='mzrdb_kv']
+ * @returns {string}
+ */
+function sanitizeSqlIdentifier(name, fallback = 'mzrdb_kv') {
+  const safe = String(name || fallback).replace(/[^A-Za-z0-9_]/g, '');
+  if (!safe) throw new TypeError('Invalid SQL table name.');
+
+  return safe;
+}
+
+/**
  * Checks whether a key segment is safe from prototype pollution.
  * @param {string} segment
  * @returns {boolean}
@@ -479,6 +544,10 @@ function computeFindOneAndDelete(data, key, query, messages) {
 
 module.exports = {
   FORBIDDEN_SEGMENTS,
+  deepEqual,
+  cloneValue,
+  resolveExpiresAt,
+  sanitizeSqlIdentifier,
   isSafeSegment,
   splitSafeKey,
   resolveSafeFilePath,
